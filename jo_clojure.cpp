@@ -10,6 +10,7 @@
 #include <atomic>
 #include <thread>
 #include <vector>
+#include <string>
 
 //#define WITH_TELEMETRY
 #ifdef WITH_TELEMETRY
@@ -7099,8 +7100,28 @@ int main(int argc, char **argv) {
 	}
 
 	if(argc >= 2) {
-		// Run a file
-		native_include(env, list_va(new_node_string(argv[1])));
+		auto show_version = [](){
+			// WORKAROUND
+			printf("jclj (jo_clojure) version 0.1\n");
+		};
+
+		std::string arg1 = std::string(argv[1]);
+
+		if(arg1 == "-h" || arg1 == "--help"){
+			show_version();
+
+			// show help
+			printf("\n");
+			printf("Usage:\n");
+			printf("  * For the REPL: jclj\n");
+			printf("  * For running a script: jclj file.clj\n");
+		}else if(arg1 == "-v" || arg1 == "--version"){
+			// show version
+			show_version();
+		}else{
+			// Run a file
+			native_include(env, list_va(new_node_string(argv[1])));
+		}
 	} else if(argc == 1) {
 		// REPL
 		node_idx_t r2, r3;
