@@ -47,11 +47,3 @@ The long-term goal is to add types/functions for machine learning, tensors, etc.
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 8 --config Release
 ```
-
-### Using make or c.bat
-
-Unix:
-Run `make` to build and `make install` to install to `/usr/local/bin` (might require `sudo`)
-
-Windows:
-Run `c.bat` for Microsoft C/C++ compiler. Run `make` for mingw gcc.
