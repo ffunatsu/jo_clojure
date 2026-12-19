@@ -41,8 +41,6 @@ The long-term goal is to add types/functions for machine learning, tensors, etc.
 
 ## Compile/install:
 
-### Using CMake (Recommended)
-
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 8 --config Release
