@@ -9,9 +9,23 @@ project (jo_clojure CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 
+option(USE_DYLIB "Enable dylib feature" OFF)
+
 add_executable(jclj "jo_clojure.cpp")
 
 target_include_directories(jclj PRIVATE ext)
+
+if(USE_DYLIB)
+    include(FetchContent)
+
+    FetchContent_Declare(
+        dylib
+        GIT_REPOSITORY "https://github.com/martin-olivier/dylib"
+        GIT_TAG        "v3.0.1"
+    )
+
+    FetchContent_MakeAvailable(dylib)
+endif()
 
 if(MSYS)
     set(IS_UNIX 1)
@@ -56,4 +70,8 @@ elseif(IS_WIN)
     target_compile_definitions(jclj PRIVATE -DNO_MYSQL -D_CRT_SECURE_NO_WARNINGS)
     target_link_libraries(jclj PRIVATE OLE32.LIB)
 else()
+endif()
+
+if(USE_DYLIB)
+    target_link_libraries(jclj PRIVATE dylib)
 endif()
