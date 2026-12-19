@@ -39,7 +39,7 @@ The long-term goal is to add types/functions for machine learning, tensors, etc.
 * agents
 * other etc....
 
-## Compile/install:
+## Build:
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
