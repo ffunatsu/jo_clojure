@@ -44,7 +44,11 @@ public:
 
     bool load_file(const std::string& dylib_path){
         infix_library_t* t = infix_library_open(dylib_path.c_str());
-        lib.reset(t);
+        lib.reset();
+
+        std::shared_ptr<infix_library_t> _lib(t);
+        lib = _lib; // WORKAROUND 
+
         if(lib){
             return true;
         }else{
@@ -54,7 +58,11 @@ public:
 
     bool load(const std::string& dylib_path){
         infix_library_t* t = infix_library_open(dylib_path.c_str());
-        lib.reset(t);
+        lib.reset();
+
+        std::shared_ptr<infix_library_t> _lib(t);
+        lib = _lib; // WORKAROUND 
+
         if(lib){
             return true;
         }else{
