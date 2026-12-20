@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_clojure.h"
+
 // Implement record type functionality for Clojure-like records
 
 // Note: NODE_RECORD type should be added to the main enum in jo_clojure.cpp

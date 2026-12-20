@@ -13,3 +13,4 @@ jo
 /examples/libexample_lib.*
 /examples/jclj.*
 !/examples/example_lib.cpp
+/.vscode
