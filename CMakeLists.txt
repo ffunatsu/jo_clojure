@@ -10,8 +10,8 @@ project (jo_clojure CXX)
 set(CMAKE_CXX_STANDARD 23)
 
 option(DEBUG "Enable debug log" OFF)
-option(USE_DYLIB "Enable dylib feature" OFF)
-option(EXAMPLE_DYLIB "Build example dylib" OFF)
+option(USE_DYLIB "Enable dylib feature" ON)
+option(EXAMPLE_DYLIB "Build example dylib" ON)
 
 add_executable(jclj "jo_clojure.cpp")
 
@@ -30,19 +30,24 @@ if(EXAMPLE_DYLIB)
 endif()
 
 if(USE_DYLIB)
-    # include(FetchContent)
 
+    # include(FetchContent)
     # FetchContent_Declare(
     #     dylib
     #     GIT_REPOSITORY "https://github.com/martin-olivier/dylib"
     #     GIT_TAG        "v3.0.1"
     # )
-
     # FetchContent_MakeAvailable(dylib)
 
     add_subdirectory(ext/dylib)
-
     target_link_libraries(jclj PRIVATE dylib)
+
+    # find_package(infix REQUIRED)
+    # target_link_libraries(jclj PRIVATE infix::infix)
+
+    add_subdirectory(ext/infix)
+    target_link_libraries(jclj PRIVATE infix)
+
 else()
     target_compile_definitions(jclj PRIVATE -DNO_DYLIB)
 endif()
