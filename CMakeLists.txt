@@ -13,7 +13,7 @@ option(DEBUG "Enable debug log" OFF)
 option(USE_DYLIB "Enable dylib feature" ON)
 option(EXAMPLE_DYLIB "Build example dylib" ON)
 
-add_executable(jclj "jo_clojure.cpp")
+add_executable(jclj "src/jo_clojure.cpp")
 
 target_include_directories(jclj PRIVATE ext)
 
@@ -101,11 +101,11 @@ elseif(IS_WIN)
 
     target_sources(jclj
         PRIVATE
-            imgui/imgui.cpp
-            imgui/imgui_widgets.cpp
-            imgui/imgui_draw.cpp
-            imgui/imgui_tables.cpp
-            imgui/imgui_demo.cpp
+            src/imgui/imgui.cpp
+            src/imgui/imgui_widgets.cpp
+            src/imgui/imgui_draw.cpp
+            src/imgui/imgui_tables.cpp
+            src/imgui/imgui_demo.cpp
     )
 
     target_compile_options(jclj PRIVATE /O2 /Zi /EHsc-)
