@@ -21,12 +21,43 @@ if(DEBUG)
     target_compile_definitions(jclj PRIVATE -DDEBUG)
 endif()
 
+if(MSYS)
+    set(IS_UNIX 1)
+    set(IS_MSYS 1)
+elseif(MINGW)
+    set(IS_UNIX 1)
+    set(IS_MSYS 1)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "MSYS")
+    set(IS_UNIX 1)
+elseif(WIN32)
+    set(IS_UNIX 0)
+    set(IS_WIN 1)
+else()
+    set(IS_UNIX 1)
+endif()
+
+if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+    set(IS_MAC 1)
+else()
+    set(IS_MAC 0)
+endif()
+
 if(EXAMPLE_DYLIB)
     add_library(example_lib SHARED "examples/example_lib.cpp")
 
-    # add_custom_command(TARGET example_lib POST_BUILD
-    #                COMMAND ${CMAKE_COMMAND} -E copy_directory
-    #                     $<TARGET_FILE_DIR:example_lib> ${CMAKE_SOURCE_DIR}/examples/)
+    if(IS_WIN)
+        add_custom_command(TARGET example_lib POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy
+                            $<TARGET_FILE_DIR:example_lib>/example_lib.dll ${CMAKE_SOURCE_DIR}/examples/)
+    elseif(IS_MAC)
+        add_custom_command(TARGET example_lib POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy
+                            $<TARGET_FILE_DIR:example_lib>/libexample_lib.dylib ${CMAKE_SOURCE_DIR}/examples/)
+    elseif(IS_UNIX)
+        add_custom_command(TARGET example_lib POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy
+                            $<TARGET_FILE_DIR:example_lib>/libexample_lib.so ${CMAKE_SOURCE_DIR}/examples/)
+    endif()
 endif()
 
 if(USE_DYLIB)
@@ -51,21 +82,6 @@ if(USE_DYLIB)
 
 else()
     target_compile_definitions(jclj PRIVATE -DNO_DYLIB)
-endif()
-
-if(MSYS)
-    set(IS_UNIX 1)
-    set(IS_MSYS 1)
-elseif(MINGW)
-    set(IS_UNIX 1)
-    set(IS_MSYS 1)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "MSYS")
-    set(IS_UNIX 1)
-elseif(WIN32)
-    set(IS_UNIX 0)
-    set(IS_WIN 1)
-else()
-    set(IS_UNIX 1)
 endif()
 
 if(IS_UNIX)
