@@ -24,9 +24,9 @@ endif()
 if(EXAMPLE_DYLIB)
     add_library(example_lib SHARED "examples/example_lib.cpp")
 
-    add_custom_command(TARGET example_lib POST_BUILD
-                   COMMAND ${CMAKE_COMMAND} -E copy_directory
-                        $<TARGET_FILE_DIR:example_lib> ${CMAKE_SOURCE_DIR}/examples/)
+    # add_custom_command(TARGET example_lib POST_BUILD
+    #                COMMAND ${CMAKE_COMMAND} -E copy_directory
+    #                     $<TARGET_FILE_DIR:example_lib> ${CMAKE_SOURCE_DIR}/examples/)
 endif()
 
 if(USE_DYLIB)
