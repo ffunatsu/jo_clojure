@@ -37,7 +37,7 @@ public:
 
 struct jo_clojure_dylib_library_t : jo_object {
 private:
-    infix_library_t* lib;
+    infix_library_t* lib = nullptr;
 
 public:
     jo_clojure_dylib_library_t() {}
