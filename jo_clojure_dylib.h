@@ -289,10 +289,6 @@ static node_idx_t native_dylib_get_function(env_ptr_t env, list_ptr_t args) {
 
     void* fn = lib->get_symbol(std::string(symbol_name.c_str()));
     if(fn){
-        // warnf("(dylib) Not implemented now\n");
-        // return NIL_NODE;
-        // return new_node_pointer(fn);
-
         infix_forward_t* t = nullptr;
         infix_status st = infix_forward_create(&t, signature.c_str(), fn, nullptr);
         if(st == INFIX_SUCCESS){
@@ -337,7 +333,6 @@ static node_idx_t native_dylib_call_function(env_ptr_t env, list_ptr_t args) {
         }
     }else{
         warnf("(dylib) Function undefined\n");
-        // warnf("(dylib) Failed to call function\n");
         return NIL_NODE;
     }
 }
