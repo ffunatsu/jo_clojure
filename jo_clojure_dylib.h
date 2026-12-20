@@ -93,7 +93,6 @@ public:
 
     template<class T>
     std::expected<bool, infix_status> set_variable(const std::string& symbol_name, const std::string& type_name, T v){
-        T v;
         infix_status res = infix_write_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &v, NULL);
         if(res == INFIX_SUCCESS){
             return true;
