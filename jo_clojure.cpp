@@ -138,6 +138,7 @@ enum {
 	NODE_GIF, // jo_gif library
 	NODE_CANVAS,
 	NODE_ARRAY,
+	NODE_POINTER,
 #ifndef NO_DYLIB
 	NODE_DYLIB,
 	NODE_DYLIB_VAR,
@@ -203,6 +204,7 @@ static inline node_idx_t get_node_lazy_fn(node_idx_t idx);
 static inline node_idx_t get_node_lazy_fn(const node_t *n);
 static inline FILE *get_node_file(node_idx_t idx);
 static inline void *get_node_dir(node_idx_t idx);
+static inline void *get_node_pointer(node_idx_t idx);
 static inline atomic_node_idx_t &get_node_atom(node_idx_t idx);
 static inline env_ptr_t get_node_env(node_idx_t idx);
 static inline env_ptr_t get_node_env(const node_t *n);
@@ -579,6 +581,7 @@ struct node_t {
 		double t_float;
 		FILE *t_file;
 		void *t_dir;
+		void *t_pointer;
 		native_function_t t_nfunc_raw;
 		volatile unsigned long long t_thread_id;
 	};
@@ -693,6 +696,7 @@ struct node_t {
 	inline bool is_int() const { return type == NODE_INT; }
 	inline bool is_file() const { return type == NODE_FILE; }
 	inline bool is_dir() const { return type == NODE_DIR; }
+	inline bool is_pointer() const { return type == NODE_POINTER; }
 	inline bool is_atom() const { return type == NODE_ATOM; }
 	inline bool is_future() const { return type == NODE_FUTURE; }
 	inline bool is_promise() const { return type == NODE_PROMISE; }
@@ -1109,6 +1113,10 @@ struct node_t {
 			}
 		case NODE_FUTURE:
 			return get_node(deref())->as_string(pretty);
+		case NODE_POINTER: {
+			uintptr_t number = (uintptr_t)t_pointer;
+			return std::string("pointer (" + std::to_string(number) + ")").c_str();
+		}
 #ifndef NO_DYLIB
  		// FIXME
 		case NODE_DYLIB: {
@@ -1164,6 +1172,7 @@ struct node_t {
 		case NODE_DELAY:   return "delay";
 		case NODE_FILE:	   return "file";
 		case NODE_DIR:     return "dir";
+		case NODE_POINTER:     return "pointer";
 		case NODE_FUTURE:  return "future";
 		case NODE_PROMISE: return "promise";
 		case NODE_RECORD:  return "record";
@@ -1262,6 +1271,7 @@ static inline node_idx_t get_node_lazy_fn(node_idx_t idx) { return get_node(idx)
 static inline node_idx_t get_node_lazy_fn(const node_t *n) { return n->t_extra; }
 static inline FILE *get_node_file(node_idx_t idx) { return get_node(idx)->t_file; }
 static inline void *get_node_dir(node_idx_t idx) { return get_node(idx)->t_dir; }
+static inline void *get_node_pointer(node_idx_t idx) { return get_node(idx)->t_pointer; }
 static inline atomic_node_idx_t &get_node_atom(node_idx_t idx) { return get_node(idx)->t_atom; }
 static inline env_ptr_t get_node_env(node_idx_t idx) { return get_node(idx)->t_env; }
 static inline env_ptr_t get_node_env(const node_t *n) { return n->t_env; }
@@ -1416,6 +1426,14 @@ static node_idx_t new_node_dir(void *dp, int flags = 0) {
 	node_t n;
 	n.type = NODE_DIR;
 	n.t_dir = dp;
+	n.flags = flags;
+	return new_node(std::move(n));
+}
+
+static node_idx_t new_node_pointer(void *p, int flags = 0) {
+	node_t n;
+	n.type = NODE_POINTER;
+	n.t_dir = p;
 	n.flags = flags;
 	return new_node(std::move(n));
 }

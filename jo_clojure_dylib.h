@@ -104,6 +104,11 @@ static node_idx_t new_node_dynamic(const char* v){
     return new_node_string(jo_string(v));
 }
 
+template<>
+static node_idx_t new_node_dynamic(void* v){
+    return new_node_pointer(v);
+}
+
 template<typename T>
 static node_idx_t native_dylib_get_variable(env_ptr_t env, list_ptr_t args) {
     list_t::iterator it(args);
@@ -128,4 +133,5 @@ void jo_clojure_dylib_init(env_ptr_t env) {
 	env->set("dylib/var-string", new_node_native_function("dylib/var-string", &native_dylib_get_variable<const char*>, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-std-string", new_node_native_function("dylib/var-std-string", &native_dylib_get_variable<std::string>, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-file", new_node_native_function("dylib/var-file", &native_dylib_get_variable<FILE*>, false, NODE_FLAG_PRERESOLVE));
+	env->set("dylib/var-pointer", new_node_native_function("dylib/var-pointer", &native_dylib_get_variable<void*>, false, NODE_FLAG_PRERESOLVE));
 }
