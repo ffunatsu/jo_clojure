@@ -3,10 +3,14 @@
 
 (println "pi_value =" (dylib/var-float lib "pi_value"))
 
-(def fn1 (dylib/func lib "print_hello_world" "() -> void"))
-(def fn2 (dylib/func lib "hello_world" "() -> *char"))
+(def print-fn (dylib/func lib "print_hello_world" "() -> void"))
+(def str-fn (dylib/func lib "hello_world" "() -> *char"))
+(def add-fn (dylib/func lib "add_b" "(double, double) -> double"))
 
-(dylib/call fn1)
+(dylib/call print-fn)
 
-(def s (dylib/call-string fn2))
+(def s (dylib/call-string str-fn))
 (println s)
+
+(def v (dylib/call-float add-fn 1.0 2.0))
+(println v)

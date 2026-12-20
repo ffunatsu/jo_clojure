@@ -692,6 +692,8 @@ struct node_t {
 	inline bool is_native_func() const { return type == NODE_NATIVE_FUNC; }
 	inline bool is_macro() const { return flags & NODE_FLAG_MACRO;}
 	inline bool is_float() const { return type == NODE_FLOAT; }
+	inline bool is_bool() const { return type == NODE_BOOL; }
+	inline bool is_nil() const { return type == NODE_NIL; }
 	inline bool is_int() const { return type == NODE_INT; }
 	inline bool is_file() const { return type == NODE_FILE; }
 	inline bool is_dir() const { return type == NODE_DIR; }

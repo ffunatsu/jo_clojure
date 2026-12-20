@@ -308,23 +308,46 @@ template<typename T>
 static node_idx_t native_dylib_call_function(env_ptr_t env, list_ptr_t args) {
     list_t::iterator it(args);
     jo_clojure_dylib_function_ptr_t fn = get_node(*it++)->t_object.cast<jo_clojure_dylib_function_t>();
-    // jo_string symbol_name = get_node_string(*it++);
-    // jo_string signature = get_node_string(*it++);
+
+    std::vector<void*> pass_args;
+
+    for(auto& i = it; bool(it); ++it){
+        if(it){
+            node_t* a = get_node(*i);
+            
+            // FIXME: more types support
+            if(a->is_float()){
+                pass_args.push_back(&a->t_float);
+                // warnf("float\n");
+            }else if(a->is_int()){
+                pass_args.push_back(&a->t_int);
+                // warnf("int\n");
+            }else if(a->is_bool()){
+                pass_args.push_back(&a->t_bool);
+                // warnf("bool\n");
+            }else if(a->is_nil()){
+                pass_args.push_back(nullptr);
+                // warnf("nil\n");
+            }else{
+                warnf("(dylib) arg (%s) is not supported for calling function now, skipping\n", a->type_name());
+            }
+        }
+    }
+
+    // warnf("call...\n");
 
     if(fn && fn->trampoline){
         infix_cif_func res_fn = infix_forward_get_code(fn->trampoline);
 
         if(res_fn != nullptr){
-            // FIXME: args
-            // void *args[] = {};
-            void** args = nullptr;
+            void** args_ptr = pass_args.data();
 
             if(is_void<T>()){
-                res_fn(nullptr, args);
+                res_fn(nullptr, args_ptr);
                 return NIL_NODE;
             }else{
                 T result;
-                res_fn(&result, args);
+                res_fn(&result, args_ptr);
                 return new_node_dynamic(result);
             }
         }else{
