@@ -16,15 +16,19 @@ add_executable(jclj "jo_clojure.cpp")
 target_include_directories(jclj PRIVATE ext)
 
 if(USE_DYLIB)
-    include(FetchContent)
+    # include(FetchContent)
 
-    FetchContent_Declare(
-        dylib
-        GIT_REPOSITORY "https://github.com/martin-olivier/dylib"
-        GIT_TAG        "v3.0.1"
-    )
+    # FetchContent_Declare(
+    #     dylib
+    #     GIT_REPOSITORY "https://github.com/martin-olivier/dylib"
+    #     GIT_TAG        "v3.0.1"
+    # )
 
-    FetchContent_MakeAvailable(dylib)
+    # FetchContent_MakeAvailable(dylib)
+
+    add_subdirectory(ext/dylib)
+
+    target_link_libraries(jclj PRIVATE dylib)
 else()
     target_compile_definitions(jclj PRIVATE -DNO_DYLIB)
 endif()
@@ -72,8 +76,4 @@ elseif(IS_WIN)
     target_compile_definitions(jclj PRIVATE -DNO_MYSQL -D_CRT_SECURE_NO_WARNINGS)
     target_link_libraries(jclj PRIVATE OLE32.LIB)
 else()
-endif()
-
-if(USE_DYLIB)
-    target_link_libraries(jclj PRIVATE dylib)
 endif()

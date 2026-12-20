@@ -42,6 +42,7 @@ The long-term goal is to add types/functions for machine learning, tensors, etc.
 ## Build:
 
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel 8 --config Release
+$ git submodule update --init --recursive
+$ cmake -B build -DCMAKE_BUILD_TYPE=Release
+$ cmake --build build --parallel 8 --config Release
 ```
