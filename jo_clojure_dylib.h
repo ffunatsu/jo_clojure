@@ -37,19 +37,18 @@ public:
 
 struct jo_clojure_dylib_library_t : jo_object {
 private:
-    std::shared_ptr<infix_library_t> lib;
+    infix_library_t* lib;
 
 public:
     jo_clojure_dylib_library_t() {}
 
     bool load_file(const std::string& dylib_path){
-        infix_library_t* t = infix_library_open(dylib_path.c_str());
-        lib.reset();
+        if(lib != nullptr){
+            close();
+        }
+        lib = infix_library_open(dylib_path.c_str());
 
-        std::shared_ptr<infix_library_t> _lib(t);
-        lib = _lib; // WORKAROUND 
-
-        if(lib){
+        if(lib != nullptr){
             return true;
         }else{
             return false;
@@ -57,13 +56,12 @@ public:
     }
 
     bool load(const std::string& dylib_path){
-        infix_library_t* t = infix_library_open(dylib_path.c_str());
-        lib.reset();
+        if(lib != nullptr){
+            close();
+        }
+        lib = infix_library_open(dylib_path.c_str());
 
-        std::shared_ptr<infix_library_t> _lib(t);
-        lib = _lib; // WORKAROUND 
-
-        if(lib){
+        if(lib != nullptr){
             return true;
         }else{
             return false;
@@ -71,9 +69,9 @@ public:
     }
 
     void close(){
-        if(lib){
-            infix_library_close(lib.get());
-            lib.reset();
+        if(lib != nullptr){
+            infix_library_close(lib);
+            lib = nullptr;
         }
     }
 
@@ -84,7 +82,7 @@ public:
     template<class T>
     std::expected<T, infix_status> get_variable(const std::string& symbol_name, const std::string& type_name){
         T v;
-        infix_status res = infix_read_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &v, NULL);
+        infix_status res = infix_read_global(lib, symbol_name.c_str(), type_name.c_str(), &v, NULL);
         if(res == INFIX_SUCCESS){
             return v;
         }else{
@@ -93,7 +91,7 @@ public:
     }
 
     std::expected<bool, infix_status> get_variable_to_ptr(const std::string& symbol_name, const std::string& type_name, void* ptr){
-        infix_status res = infix_read_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &ptr, NULL);
+        infix_status res = infix_read_global(lib, symbol_name.c_str(), type_name.c_str(), &ptr, NULL);
         if(res == INFIX_SUCCESS){
             return true;
         }else{
@@ -103,7 +101,7 @@ public:
 
     template<class T>
     std::expected<bool, infix_status> set_variable(const std::string& symbol_name, const std::string& type_name, T v){
-        infix_status res = infix_write_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &v, NULL);
+        infix_status res = infix_write_global(lib, symbol_name.c_str(), type_name.c_str(), &v, NULL);
         if(res == INFIX_SUCCESS){
             return true;
         }else{
@@ -112,7 +110,7 @@ public:
     }
 
     std::expected<bool, infix_status> set_variable_with_ptr(const std::string& symbol_name, const std::string& type_name, void* ptr){
-        infix_status res = infix_write_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &ptr, NULL);
+        infix_status res = infix_write_global(lib, symbol_name.c_str(), type_name.c_str(), &ptr, NULL);
         if(res == INFIX_SUCCESS){
             return true;
         }else{
@@ -121,7 +119,7 @@ public:
     }
 
     void* get_symbol(const std::string& symbol_name){
-        return infix_library_get_symbol(lib.get(), symbol_name.c_str());
+        return infix_library_get_symbol(lib, symbol_name.c_str());
     }
 
     // const std::vector<dylib::symbol_info>& get_symbols(){
