@@ -22,6 +22,10 @@ LIB_EXPORT void print_hello_world() {
     std::cout << "Hello World!" << std::endl;
 }
 
+LIB_EXPORT void print_str(const char* s) {
+    std::cout << s << std::endl;
+}
+
 LIB_EXPORT float add_a(float a, float b) {
     return a + b;
 }

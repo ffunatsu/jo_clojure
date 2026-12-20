@@ -325,9 +325,21 @@ static node_idx_t native_dylib_call_function(env_ptr_t env, list_ptr_t args) {
             }else if(a->is_bool()){
                 pass_args.push_back(&a->t_bool);
                 // warnf("bool\n");
+            }else if(a->is_string()){
+                pass_args.push_back(&a->t_string.str);
+                // warnf("string\n");
             }else if(a->is_nil()){
                 pass_args.push_back(nullptr);
                 // warnf("nil\n");
+            }else if(a->is_pointer()){
+                pass_args.push_back(&a->t_pointer);
+                // warnf("pointer\n");
+            }else if(a->is_file()){
+                pass_args.push_back(&a->t_file);
+                // warnf("file\n");
+            }else if(a->is_dir()){
+                pass_args.push_back(&a->t_dir);
+                // warnf("dir\n");
             }else{
                 warnf("(dylib) arg (%s) is not supported for calling function now, skipping\n", a->type_name());
             }
