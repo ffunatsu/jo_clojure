@@ -135,6 +135,9 @@ enum {
 	NODE_GIF, // jo_gif library
 	NODE_CANVAS,
 	NODE_ARRAY,
+#ifndef NO_DYLIB
+	NODE_DYLIB,
+#endif
 #ifndef NO_MYSQL
 	NODE_MYSQL,
 #endif
