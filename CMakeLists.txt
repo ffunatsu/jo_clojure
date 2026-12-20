@@ -9,11 +9,16 @@ project (jo_clojure CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 
+option(DEBUG "Enable debug log" OFF)
 option(USE_DYLIB "Enable dylib feature" OFF)
 
 add_executable(jclj "jo_clojure.cpp")
 
 target_include_directories(jclj PRIVATE ext)
+
+if(DEBUG)
+    target_compile_definitions(jclj PRIVATE -DDEBUG)
+endif()
 
 if(USE_DYLIB)
     # include(FetchContent)

@@ -29,7 +29,10 @@ static thread_local size_t thread_id = thread_uid.fetch_add(1, std::memory_order
 #include "jo_stdcpp.h"
 #include "jo_clojure_persistent.h"
 
-//#define debugf printf
+#ifdef DEBUG
+#define debugf printf
+#endif
+
 #ifndef debugf
 #define debugf sizeof
 #endif
