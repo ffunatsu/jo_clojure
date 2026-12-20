@@ -11,6 +11,7 @@ set(CMAKE_CXX_STANDARD 23)
 
 option(DEBUG "Enable debug log" OFF)
 option(USE_DYLIB "Enable dylib feature" OFF)
+option(EXAMPLE_DYLIB "Build example dylib" OFF)
 
 add_executable(jclj "jo_clojure.cpp")
 
@@ -18,6 +19,14 @@ target_include_directories(jclj PRIVATE ext)
 
 if(DEBUG)
     target_compile_definitions(jclj PRIVATE -DDEBUG)
+endif()
+
+if(EXAMPLE_DYLIB)
+    add_library(example_lib SHARED "examples/example_lib.cpp")
+
+    add_custom_command(TARGET example_lib POST_BUILD
+                   COMMAND ${CMAKE_COMMAND} -E copy_directory
+                        $<TARGET_FILE_DIR:example_lib> ${CMAKE_SOURCE_DIR}/examples/)
 endif()
 
 if(USE_DYLIB)

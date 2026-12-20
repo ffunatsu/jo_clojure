@@ -140,6 +140,8 @@ enum {
 	NODE_ARRAY,
 #ifndef NO_DYLIB
 	NODE_DYLIB,
+	NODE_DYLIB_VAR,
+	NODE_DYLIB_FUNC,
 #endif
 #ifndef NO_MYSQL
 	NODE_MYSQL,
@@ -1107,7 +1109,21 @@ struct node_t {
 			}
 		case NODE_FUTURE:
 			return get_node(deref())->as_string(pretty);
+#ifndef NO_DYLIB
+ 		// FIXME
+		case NODE_DYLIB: {
+			return "dylib";
 		}
+		case NODE_DYLIB_VAR: {
+			return "dylib-variable";
+		}
+		case NODE_DYLIB_FUNC: {
+			return "dylib-funciton";
+		}
+#endif // NO_DYLIB
+		}
+
+
 		if(pretty >= 1 && type == NODE_KEYWORD) return ":" + t_string;
 		if(pretty >= 3 && type == NODE_STRING) return "\"" + t_string + "\"";
 		return t_string;
