@@ -25,6 +25,8 @@ if(USE_DYLIB)
     )
 
     FetchContent_MakeAvailable(dylib)
+else()
+    target_compile_definitions(jclj PRIVATE -DNO_DYLIB)
 endif()
 
 if(MSYS)
