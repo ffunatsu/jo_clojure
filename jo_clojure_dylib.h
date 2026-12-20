@@ -41,7 +41,7 @@ static node_idx_t native_dylib_file(env_ptr_t env, list_ptr_t args) {
         jo_clojure_dylib_library_ptr_t dylib = new_dylib();
         dylib->load_file(std::string(dylib_path.c_str()));
         return new_node_dylib(dylib);
-    }catch(const std::exception& e){
+    }catch(const dylib::load_error &){
         warnf("(dylib) Failed to load library: %s\n", dylib_path.c_str());
         return NIL_NODE;
     }
@@ -55,7 +55,7 @@ static node_idx_t native_dylib_default(env_ptr_t env, list_ptr_t args) {
         jo_clojure_dylib_library_ptr_t dylib = new_dylib();
         dylib->load(std::string(dylib_path.c_str()));
         return new_node_dylib(dylib);
-    }catch(const std::exception& e){
+    }catch(const dylib::load_error &){
         warnf("(dylib) Failed to load library: %s\n", dylib_path.c_str());
         return NIL_NODE;
     }
