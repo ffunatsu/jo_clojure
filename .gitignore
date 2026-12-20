@@ -10,4 +10,5 @@ jo
 /jclj.exe
 /tmp.clj
 /examples/example_lib.*
+/examples/jclj.*
 !/examples/example_lib.cpp

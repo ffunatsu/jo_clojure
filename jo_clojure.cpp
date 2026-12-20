@@ -141,7 +141,6 @@ enum {
 	NODE_POINTER,
 #ifndef NO_DYLIB
 	NODE_DYLIB,
-	NODE_DYLIB_VAR,
 	NODE_DYLIB_FUNC,
 #endif
 #ifndef NO_MYSQL
@@ -1121,9 +1120,6 @@ struct node_t {
  		// FIXME
 		case NODE_DYLIB: {
 			return "dylib";
-		}
-		case NODE_DYLIB_VAR: {
-			return "dylib-variable";
 		}
 		case NODE_DYLIB_FUNC: {
 			return "dylib-funciton";
