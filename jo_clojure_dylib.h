@@ -43,7 +43,8 @@ public:
     jo_clojure_dylib_library_t() {}
 
     bool load_file(const std::string& dylib_path){
-        lib.reset(infix_library_open(dylib_path.c_str()));
+        infix_library_t* t = infix_library_open(dylib_path.c_str());
+        lib.reset(t);
         if(lib){
             return true;
         }else{
@@ -52,7 +53,8 @@ public:
     }
 
     bool load(const std::string& dylib_path){
-        lib.reset(infix_library_open(dylib_path.c_str()));
+        infix_library_t* t = infix_library_open(dylib_path.c_str());
+        lib.reset(t);
         if(lib){
             return true;
         }else{
