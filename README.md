@@ -21,6 +21,7 @@ The long-term goal is to add types/functions for machine learning, tensors, etc.
 * Software Transactional Memory (STM)
 * Atoms
 * IO
+* FFI (partially)
 
 ## Differences:
 * IO is very different than clojure's IO cause JVM Clojure's IO functions are practically non-existant. 
