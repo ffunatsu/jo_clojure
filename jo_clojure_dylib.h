@@ -6,6 +6,7 @@
 #include <string_view>
 #include <string>
 #include <expected>
+#include <filesystem>
 
 #include "infix/infix.h"
 
@@ -55,10 +56,43 @@ public:
         }
     }
 
-    bool load(const std::string& dylib_path){
+    bool load(const std::string& _dylib_path){
         if(lib != nullptr){
             close();
         }
+
+#if _WIN32
+        bool is_windows = true;
+        bool is_mac = false;
+#elif _WIN64
+        bool is_windows = true;
+        bool is_mac = false;
+#elif __APPLE__ || __MACH__
+        bool is_mac = true;
+#else
+        bool is_windows = false;
+        bool is_mac = false;
+#endif
+
+        std::string dylib_path;
+
+        if(is_windows){
+            dylib_path = _dylib_path + ".dll";
+        }else{
+            namespace fs = std::filesystem;
+            fs::path p(_dylib_path);
+            std::string filename = p.filename().string();
+            fs::path dir = p.parent_path();
+
+            fs::path new_path( dir / ("lib" + filename) );
+            if(is_mac){
+                dylib_path = new_path.string() + ".dylib";
+            }else{
+                dylib_path = new_path.string() + ".so";
+            }
+        }
+        // warnf("dylib_path: %s\n", dylib_path.c_str());
+        
         lib = infix_library_open(dylib_path.c_str());
 
         if(lib != nullptr){
