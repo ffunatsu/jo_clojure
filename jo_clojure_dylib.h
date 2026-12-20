@@ -3,8 +3,11 @@
 #include <memory>
 #include <vector>
 #include <functional>
+#include <string_view>
+#include <string>
+#include <expected>
 
-#include "dylib.hpp"
+#include "infix/infix.h"
 
 struct jo_clojure_dylib_library_t;
 typedef jo_alloc_t<jo_clojure_dylib_library_t> jo_clojure_dylib_library_alloc_t;
@@ -15,35 +18,87 @@ jo_clojure_dylib_library_alloc_t jo_clojure_dylib_library_alloc;
 // simple wrapper so we can blop it into the t_object generic container
 struct jo_clojure_dylib_library_t : jo_object {
 private:
-    std::shared_ptr<dylib::library> lib;
+    std::shared_ptr<infix_library_t> lib;
 
 public:
     jo_clojure_dylib_library_t() {}
 
-    void load_file(const std::string& dylib_path){
-        lib = std::make_shared<dylib::library>(dylib_path);
+    bool load_file(const std::string& dylib_path){
+        lib.reset(infix_library_open(dylib_path.c_str()));
+        if(lib){
+            return true;
+        }else{
+            return false;
+        }
     }
 
-    void load(const std::string& dylib_path){
-        lib = std::make_shared<dylib::library>(dylib_path, dylib::decorations::os_default());
+    bool load(const std::string& dylib_path){
+        lib.reset(infix_library_open(dylib_path.c_str()));
+        if(lib){
+            return true;
+        }else{
+            return false;
+        }
+    }
+
+    void close(){
+        if(lib){
+            infix_library_close(lib.get());
+            lib.reset();
+        }
     }
 
     template<class T>
-    T get_variable(const std::string& symbol_name){
-        return lib->get_variable<T>(symbol_name);
+    std::expected<T, infix_status> get_variable(const std::string& symbol_name, const std::string& type_name){
+        T v;
+        infix_status res = infix_read_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &v, NULL);
+        if(res == INFIX_SUCCESS){
+            return v;
+        }else{
+            return std::unexpected(res);
+        }
     }
 
-    dylib::native_symbol_type get_symbol(const std::string& symbol_name){
-        return lib->get_symbol(symbol_name);
+    std::expected<bool, infix_status> get_variable_to_ptr(const std::string& symbol_name, const std::string& type_name, void* ptr){
+        infix_status res = infix_read_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &ptr, NULL);
+        if(res == INFIX_SUCCESS){
+            return true;
+        }else{
+            return std::unexpected(res);
+        }
     }
 
-    const std::vector<dylib::symbol_info>& get_symbols(){
-        return lib->symbols();
+    template<class T>
+    std::expected<bool, infix_status> set_variable(const std::string& symbol_name, const std::string& type_name, T v){
+        T v;
+        infix_status res = infix_write_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &v, NULL);
+        if(res == INFIX_SUCCESS){
+            return true;
+        }else{
+            return std::unexpected(res);
+        }
     }
 
-    const std::vector<std::string>& get_sections(){
-        return lib->sections();
+    std::expected<bool, infix_status> set_variable_with_ptr(const std::string& symbol_name, const std::string& type_name, void* ptr){
+        infix_status res = infix_write_global(lib.get(), symbol_name.c_str(), type_name.c_str(), &ptr, NULL);
+        if(res == INFIX_SUCCESS){
+            return true;
+        }else{
+            return std::unexpected(res);
+        }
     }
+
+    void* get_symbol(const std::string& symbol_name){
+        return infix_library_get_symbol(lib.get(), symbol_name.c_str());
+    }
+
+    // const std::vector<dylib::symbol_info>& get_symbols(){
+    //     return lib->symbols();
+    // }
+
+    // const std::vector<std::string>& get_sections(){
+    //     return lib->sections();
+    // }
 };
 
 template<typename...A> jo_clojure_dylib_library_ptr_t new_dylib(A...args) { return jo_clojure_dylib_library_ptr_t(jo_clojure_dylib_library_alloc.emplace(args...)); }
@@ -56,11 +111,11 @@ static node_idx_t native_dylib_file(env_ptr_t env, list_ptr_t args) {
     list_t::iterator it(args);
     jo_string dylib_path = get_node_string(*it++);
 
-    try {
-        jo_clojure_dylib_library_ptr_t dylib = new_dylib();
-        dylib->load_file(std::string(dylib_path.c_str()));
+    jo_clojure_dylib_library_ptr_t dylib = new_dylib();
+    bool flag = dylib->load_file(std::string(dylib_path.c_str()));
+    if(flag){
         return new_node_dylib(dylib);
-    }catch(const dylib::load_error &){
+    }else{
         warnf("(dylib) Failed to load library: %s\n", dylib_path.c_str());
         return NIL_NODE;
     }
@@ -70,11 +125,11 @@ static node_idx_t native_dylib_default(env_ptr_t env, list_ptr_t args) {
     list_t::iterator it(args);
     jo_string dylib_path = get_node_string(*it++);
 
-    try {
-        jo_clojure_dylib_library_ptr_t dylib = new_dylib();
-        dylib->load(std::string(dylib_path.c_str()));
+    jo_clojure_dylib_library_ptr_t dylib = new_dylib();
+    bool flag = dylib->load(std::string(dylib_path.c_str()));
+    if(flag){
         return new_node_dylib(dylib);
-    }catch(const dylib::load_error &){
+    }else{
         warnf("(dylib) Failed to load library: %s\n", dylib_path.c_str());
         return NIL_NODE;
     }
@@ -82,37 +137,30 @@ static node_idx_t native_dylib_default(env_ptr_t env, list_ptr_t args) {
 
 template<typename T>
 static node_idx_t new_node_dynamic(T v);
-
 template<>
 static node_idx_t new_node_dynamic(int v){
     return new_node_int(v);
 }
-
 template<>
 static node_idx_t new_node_dynamic(double v){
     return new_node_float(v);
 }
-
 template<>
 static node_idx_t new_node_dynamic(bool v){
     return new_node_bool(v);
 }
-
 template<>
 static node_idx_t new_node_dynamic(FILE* v){
     return new_node_file(v);
 }
-
 template<>
 static node_idx_t new_node_dynamic(const std::string& v){
     return new_node_string(jo_string(v.c_str()));
 }
-
 template<>
 static node_idx_t new_node_dynamic(std::string v){
     return new_node_string(jo_string(v.c_str()));
 }
-
 template<>
 static node_idx_t new_node_dynamic(const char* v){
     return new_node_string(jo_string(v));
@@ -124,15 +172,61 @@ static node_idx_t new_node_dynamic(void* v){
 }
 
 template<typename T>
+static std::string_view type_name_of();
+
+template<>
+static std::string_view type_name_of<int>(){
+    return "int";
+}
+template<>
+static std::string_view type_name_of<size_t>(){
+    return "size_t";
+}
+template<>
+static std::string_view type_name_of<long>(){
+    return "long";
+}
+template<>
+static std::string_view type_name_of<long long>(){
+    return "longlong";
+}
+template<>
+static std::string_view type_name_of<double>(){
+    return "double";
+}
+template<>
+static std::string_view type_name_of<float>(){
+    return "float";
+}
+template<>
+static std::string_view type_name_of<bool>(){
+    return "bool";
+}
+template<>
+static std::string_view type_name_of<const char*>(){
+    return "*char";
+}
+template<>
+static std::string_view type_name_of<void*>(){
+    return "*void";
+}
+template<>
+static std::string_view type_name_of<FILE*>(){
+    return "*FILE";
+}
+
+template<typename T>
 static node_idx_t native_dylib_get_variable(env_ptr_t env, list_ptr_t args) {
     list_t::iterator it(args);
     jo_clojure_dylib_library_ptr_t lib = get_node(*it++)->t_object.cast<jo_clojure_dylib_library_t>();
     jo_string symbol_name = get_node_string(*it++);
 
-    try {
-        T var = lib->get_variable<T>(std::string(symbol_name.c_str()));
-        return new_node_dynamic(var);
-    }catch(const dylib::symbol_error &){
+    std::string_view sv = type_name_of<T>();
+    auto&& var = lib->get_variable<T>(std::string(symbol_name.c_str()), std::string(sv));
+
+    if(var){
+        return new_node_dynamic(*var);
+    }else{
         warnf("(dylib) Failed to get variable: %s\n", symbol_name.c_str());
         return NIL_NODE;
     }
@@ -144,66 +238,65 @@ static node_idx_t native_dylib_get_function(env_ptr_t env, list_ptr_t args) {
     jo_string symbol_name = get_node_string(*it++);
     jo_string signature = get_node_string(*it++);
 
-    try {
-        dylib::native_symbol_type var = lib->get_symbol(std::string(symbol_name.c_str()));
-        // return new_node_dynamic(var);
+    void* fn = lib->get_symbol(std::string(symbol_name.c_str()));
+    if(fn){
         warnf("(dylib) Not implemented now\n");
-        return NIL_NODE;
-    }catch(const dylib::symbol_error &){
+        // return NIL_NODE;
+        return new_node_pointer(fn);
+    }else{
         warnf("(dylib) Failed to get variable: %s\n", symbol_name.c_str());
         return NIL_NODE;
     }
 }
 
-static node_idx_t native_dylib_get_symbols(env_ptr_t env, list_ptr_t args) {
-    list_t::iterator it(args);
-    jo_clojure_dylib_library_ptr_t lib = get_node(*it++)->t_object.cast<jo_clojure_dylib_library_t>();
+// static node_idx_t native_dylib_get_symbols(env_ptr_t env, list_ptr_t args) {
+//     list_t::iterator it(args);
+//     jo_clojure_dylib_library_ptr_t lib = get_node(*it++)->t_object.cast<jo_clojure_dylib_library_t>();
 
-    try {
-        auto&& symbols = lib->get_symbols();
+//     try {
+//         auto&& symbols = lib->get_symbols();
 
-        vector_ptr_t vec = new_vector();
-        for(auto&& info: symbols){
-            if(info.loadable){
-                vec->push_back_inplace(new_node_string(jo_string(info.demangled_name.c_str())));
-            }
-        }
-        return new_node_vector(vec);
-    }catch(const dylib::symbol_collection_error &){
-        warnf("(dylib) Failed to get symbols\n");
-        return NIL_NODE;
-    }
-}
+//         vector_ptr_t vec = new_vector();
+//         for(auto&& info: symbols){
+//             if(info.loadable){
+//                 vec->push_back_inplace(new_node_string(jo_string(info.demangled_name.c_str())));
+//             }
+//         }
+//         return new_node_vector(vec);
+//     }catch(const dylib::symbol_collection_error &){
+//         warnf("(dylib) Failed to get symbols\n");
+//         return NIL_NODE;
+//     }
+// }
 
-static node_idx_t native_dylib_get_sections(env_ptr_t env, list_ptr_t args) {
-    list_t::iterator it(args);
-    jo_clojure_dylib_library_ptr_t lib = get_node(*it++)->t_object.cast<jo_clojure_dylib_library_t>();
+// static node_idx_t native_dylib_get_sections(env_ptr_t env, list_ptr_t args) {
+//     list_t::iterator it(args);
+//     jo_clojure_dylib_library_ptr_t lib = get_node(*it++)->t_object.cast<jo_clojure_dylib_library_t>();
 
-    try {
-        auto&& sections = lib->get_sections();
+//     try {
+//         auto&& sections = lib->get_sections();
 
-        vector_ptr_t vec = new_vector();
-        for(auto&& section: sections){
-            vec->push_back_inplace(new_node_string(jo_string(section.c_str())));
-        }
-        return new_node_vector(vec);
-    }catch(const dylib::symbol_collection_error &){
-        warnf("(dylib) Failed to get sections\n");
-        return NIL_NODE;
-    }
-}
+//         vector_ptr_t vec = new_vector();
+//         for(auto&& section: sections){
+//             vec->push_back_inplace(new_node_string(jo_string(section.c_str())));
+//         }
+//         return new_node_vector(vec);
+//     }catch(const dylib::symbol_collection_error &){
+//         warnf("(dylib) Failed to get sections\n");
+//         return NIL_NODE;
+//     }
+// }
 
 void jo_clojure_dylib_init(env_ptr_t env) {
 	env->set("dylib/load", new_node_native_function("dylib/load", &native_dylib_default, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/load-file", new_node_native_function("dylib/load-file", &native_dylib_file, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/func", new_node_native_function("dylib/func", &native_dylib_get_function, false, NODE_FLAG_PRERESOLVE));
-	env->set("dylib/symbols", new_node_native_function("dylib/symbols", &native_dylib_get_symbols, false, NODE_FLAG_PRERESOLVE));
-	env->set("dylib/sections", new_node_native_function("dylib/sections", &native_dylib_get_sections, false, NODE_FLAG_PRERESOLVE));
+	// env->set("dylib/symbols", new_node_native_function("dylib/symbols", &native_dylib_get_symbols, false, NODE_FLAG_PRERESOLVE));
+	// env->set("dylib/sections", new_node_native_function("dylib/sections", &native_dylib_get_sections, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-float", new_node_native_function("dylib/var-float", &native_dylib_get_variable<double>, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-int", new_node_native_function("dylib/var-int", &native_dylib_get_variable<int>, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-bool", new_node_native_function("dylib/var-bool", &native_dylib_get_variable<bool>, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-string", new_node_native_function("dylib/var-string", &native_dylib_get_variable<const char*>, false, NODE_FLAG_PRERESOLVE));
-	env->set("dylib/var-std-string", new_node_native_function("dylib/var-std-string", &native_dylib_get_variable<std::string>, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-file", new_node_native_function("dylib/var-file", &native_dylib_get_variable<FILE*>, false, NODE_FLAG_PRERESOLVE));
 	env->set("dylib/var-pointer", new_node_native_function("dylib/var-pointer", &native_dylib_get_variable<void*>, false, NODE_FLAG_PRERESOLVE));
 }

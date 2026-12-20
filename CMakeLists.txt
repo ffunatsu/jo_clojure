@@ -39,13 +39,14 @@ if(USE_DYLIB)
     # )
     # FetchContent_MakeAvailable(dylib)
 
-    add_subdirectory(ext/dylib)
-    target_link_libraries(jclj PRIVATE dylib)
+    # add_subdirectory(ext/dylib)
+    # target_link_libraries(jclj PRIVATE dylib)
 
     # find_package(infix REQUIRED)
     # target_link_libraries(jclj PRIVATE infix::infix)
 
     add_subdirectory(ext/infix)
+    # target_include_directories(jclj PRIVATE ext/infix/include)
     target_link_libraries(jclj PRIVATE infix)
 
 else()
