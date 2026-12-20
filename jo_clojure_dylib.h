@@ -68,6 +68,7 @@ public:
         bool is_windows = true;
         bool is_mac = false;
 #elif __APPLE__ || __MACH__
+        bool is_windows = false;
         bool is_mac = true;
 #else
         bool is_windows = false;
