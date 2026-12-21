@@ -1,6 +1,8 @@
 #pragma once
 
+#include "jo_clojure.h"
 #include <float.h>
+#include <cassert>
 
 // TODO:
 // o dot product
