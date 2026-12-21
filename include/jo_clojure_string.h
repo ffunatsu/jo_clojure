@@ -1,6 +1,8 @@
 #pragma once
 
 #include "jo_stdcpp.h"
+#include "jo_clojure.h"
+#include <vector>
 
 // concat all arguments as_string
 static node_idx_t native_str(env_ptr_t env, list_ptr_t args) {

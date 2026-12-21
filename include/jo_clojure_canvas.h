@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_clojure.h"
+
 // TODO:
 // - draw lines, circles, etc...
 // - draw text

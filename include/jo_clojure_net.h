@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_clojure.h"
+
 #ifdef _WIN32
 
 #define WIN32_LEAN_AND_MEAN
