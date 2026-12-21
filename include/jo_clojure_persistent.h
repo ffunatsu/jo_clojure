@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_stdcpp.h"
+
 template<typename T>
 struct jo_alloc_t;
 

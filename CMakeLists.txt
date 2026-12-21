@@ -16,6 +16,7 @@ option(EXAMPLE_DYLIB "Build example dylib" ON)
 add_executable(jclj "src/jo_clojure.cpp")
 
 target_include_directories(jclj PRIVATE ext)
+target_include_directories(jclj PRIVATE include)
 
 if(DEBUG)
     target_compile_definitions(jclj PRIVATE -DDEBUG)

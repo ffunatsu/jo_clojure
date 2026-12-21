@@ -39,447 +39,330 @@ static std::atomic<size_t> stm_retries(0);
 
 static const auto processor_count = std::thread::hardware_concurrency();
 
-static transaction_ptr_t new_transaction() { return transaction_ptr_t(transaction_alloc.emplace()); }
+static jo_pinned_vector<node_t> nodes;
+static const int num_free_sectors = 8;
+static jo_mpmcq<node_idx_unsafe_t, NIL_NODE, (1<<20)> free_nodes[num_free_sectors]; // available for allocation...
 
+static transaction_ptr_t new_transaction() { return transaction_ptr_t(transaction_alloc.emplace()); }
 static env_ptr_t new_env(env_ptr_t parent) { return env_ptr_t(env_alloc.emplace(parent)); }
 
-typedef std::function<node_idx_t(env_ptr_t, list_ptr_t)> native_func_t;
-typedef jo_shared_ptr<native_func_t> native_func_ptr_t;
+static int is_whitespace(int c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+static int is_num(int c) { return (c >= '0' && c <= '9'); }
+static int is_alnum(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static int is_separator(int c) { return c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == ','; }
 
-typedef node_idx_t (*native_function_t)(env_ptr_t env, list_ptr_t args);
+transaction_t::tx_t::tx_t() : old_val(INV_NODE), new_val(INV_NODE) {}
+transaction_t::tx_t::tx_t(node_idx_t o, node_idx_t n) : old_val(o), new_val(n) {}
+transaction_t::transaction_t() : tx_map(), start_time(jo_time() - time_program_start), num_retries() {}
 
-static inline node_t *get_node(node_idx_unsafe_t idx);
-static inline int get_node_type(node_idx_t idx);
-static inline int get_node_type(const node_t *n);
-static inline int get_node_flags(node_idx_t idx);
-static inline jo_string get_node_string(node_idx_t idx);
-static inline node_idx_t get_node_var(node_idx_t idx);
-static inline bool get_node_bool(node_idx_t idx);
-static inline list_ptr_t get_node_list(node_idx_t idx);
-static inline vector_ptr_t get_node_vector(node_idx_t idx);
-static inline hash_map_ptr_t get_node_map(node_idx_t idx);
-static inline hash_set_ptr_t get_node_hash_set(node_idx_t idx);
-static inline long long get_node_int(node_idx_t idx);
-static inline double get_node_float(node_idx_t idx);
-static inline vector_ptr_t get_node_func_args(node_idx_t idx);
-static inline list_ptr_t get_node_func_body(node_idx_t idx);
-static inline node_idx_t get_node_lazy_fn(node_idx_t idx);
-static inline node_idx_t get_node_lazy_fn(const node_t *n);
-static inline FILE *get_node_file(node_idx_t idx);
-static inline void *get_node_dir(node_idx_t idx);
-static inline void *get_node_pointer(node_idx_t idx);
-static inline atomic_node_idx_t &get_node_atom(node_idx_t idx);
-static inline env_ptr_t get_node_env(node_idx_t idx);
-static inline env_ptr_t get_node_env(const node_t *n);
-
-static node_idx_t new_node_symbol(const jo_string &s, int flags=0);
-static node_idx_t new_node_exception(const jo_string &s, int flags=0);
-static node_idx_t new_node_list(list_ptr_t nodes, int flags = 0);
-static node_idx_t new_node_string(const jo_string &s, int flags = 0);
-static node_idx_t new_node_hash_map(hash_map_ptr_t nodes, int flags = 0);
-static node_idx_t new_node_hash_set(hash_set_ptr_t nodes, int flags = 0);
-static node_idx_t new_node_vector(vector_ptr_t nodes, int flags = 0);
-static node_idx_t new_node_matrix(matrix_ptr_t nodes, int flags = 0);
-static node_idx_t new_node_queue(queue_ptr_t nodes, int flags = 0);
-static node_idx_t new_node_lazy_list(env_ptr_t env, node_idx_t lazy_fn, int flags = 0);
-static node_idx_t new_node_var(const jo_string &name, node_idx_t value, int flags = 0);
-static node_idx_t new_node_keyword(const jo_string &s, int flags=0);
-
-static node_idx_t node_add(node_idx_t n1i, node_idx_t n2i);
-static node_idx_t node_mul(node_idx_t n1i, node_idx_t n2i);
-static void node_let(env_ptr_t env, node_idx_t n1i, node_idx_t n2i);
-
-static node_idx_t eval_node(env_ptr_t env, node_idx_t root);
-static node_idx_t eval_node_list(env_ptr_t env, list_ptr_t list);
-static node_idx_t eval_list(env_ptr_t env, list_ptr_t list, int list_flags=0);
-#define list_va(...) new_list()->push_front_inplace(__VA_ARGS__)
-#define eval_va(env, ...) eval_list(env, list_va(__VA_ARGS__))
-
-static vector_ptr_t vector_va(node_idx_t a);
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b);
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c);
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d);
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d, node_idx_t e);
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d, node_idx_t e, node_idx_t f);
-
-static void print_node(node_idx_t node, int depth = 0, bool same_line=false);
-static void print_node_type(node_idx_t node);
-static void print_node_list(list_ptr_t nodes, int depth = 0);
-static void print_node_vector(vector_ptr_t nodes, int depth = 0);
-static void print_node_map(hash_map_ptr_t nodes, int depth = 0);
-static void print_node_set(hash_map_ptr_t nodes, int depth = 0);
-
-struct transaction_t {
-	struct tx_t {
-		node_idx_t old_val;
-		node_idx_t new_val;
-		tx_t() : old_val(INV_NODE), new_val(INV_NODE) {}
-		tx_t(node_idx_t o, node_idx_t n) : old_val(o), new_val(n) {}
-	};
-	//typedef node_idx_t atom_idx_t;
-	typedef node_idx_unsafe_t atom_idx_t;
-	typedef jo_hash_map<atom_idx_t, tx_t> tx_map_t;
-	tx_map_t tx_map;
-	double start_time;
-	int num_retries;
-
-	transaction_t() : tx_map(), start_time(jo_time() - time_program_start), num_retries() {}
-
-	node_idx_t read(atom_idx_t atom_idx) {
-		auto it = tx_map.find(atom_idx);
-		if(it.third) {
-			tx_t &tx = it.second;
-			return tx.new_val != INV_NODE ? tx.new_val : tx.old_val;
-		}
-		debugf("stm read %lld\n", atom_idx);
-		auto &atom = get_node_atom(atom_idx);
-		node_idx_t old_val = atom.load();
-		int count = 0;
-		while(old_val <= TX_HOLD_NODE) {
-			jo_yield_backoff(&count);
-			old_val = atom.load();
-		}
-		tx_map.assoc(atom_idx, tx_t(old_val, INV_NODE));
-		return old_val;
+node_idx_t transaction_t::read(atom_idx_t atom_idx) {
+	auto it = tx_map.find(atom_idx);
+	if(it.third) {
+		tx_t &tx = it.second;
+		return tx.new_val != INV_NODE ? tx.new_val : tx.old_val;
 	}
-
-	void write(atom_idx_t atom_idx, node_idx_t new_val) {
-		debugf("stm write %lld %lld\n", atom_idx, (long long)new_val);
-		tx_t &tx = tx_map.get(atom_idx);
-		tx.new_val = new_val;
+	debugf("stm read %lld\n", atom_idx);
+	auto &atom = get_node_atom(atom_idx);
+	node_idx_t old_val = atom.load();
+	int count = 0;
+	while(old_val <= TX_HOLD_NODE) {
+		jo_yield_backoff(&count);
+		old_val = atom.load();
 	}
+	tx_map.assoc(atom_idx, tx_t(old_val, INV_NODE));
+	return old_val;
+}
 
-	// return false if failed and tx must be retried
-	bool commit() {
-		if(!tx_map.size()) {
-			return true;
-		}
+void transaction_t::write(atom_idx_t atom_idx, node_idx_t new_val) {
+	debugf("stm write %lld %lld\n", atom_idx, (long long)new_val);
+	tx_t &tx = tx_map.get(atom_idx);
+	tx.new_val = new_val;
+}
 
-		const tx_map_t::entry_t **tx_list = (const tx_map_t::entry_t **)jo_alloca(tx_map.size() * sizeof(*tx_list));
-		int tx_list_size = 0;
-		for(auto tx = tx_map.begin(); tx; tx++) {
-			tx_list[tx_list_size++] = tx.get();
-		}
-
-		pdqsort(tx_list, tx_list + tx_list_size, [](const tx_map_t::entry_t *a, const tx_map_t::entry_t *b) {
-			return a->first < b->first;
-		});
-
-		// Transition all values to hold
-		for(auto txp = tx_list; txp != tx_list + tx_list_size; txp++) {
-			auto tx = *txp;
-			// Write stomp?
-			if(tx->second.old_val != INV_NODE) {
-				auto &atom = get_node_atom(tx->first);
-				long long lock_type = tx->second.new_val != INV_NODE ? TX_HOLD_NODE : TX_R_LOCK;
-				int num_retry = 0;
-				compex_retry:
-				// use strong here since the cost of a spurious failure can be significant
-				if(!atom.compare_exchange_strong(tx->second.old_val, lock_type)) {
-					// Don't abort if its just a read-lock. Instead retry.
-					if(atom.load() == TX_R_LOCK) {
-						jo_yield_backoff(&num_retry);
-						goto compex_retry;
-					}
-					// restore old values... we failed
-					for(auto tx2p = tx_list; tx2p != txp; tx2p++) {
-						auto tx2 = *tx2p;
-						// Write stomp? ignore these... nothing to restore.
-						if(tx2->second.old_val != INV_NODE) {
-							auto &atom2 = get_node_atom(tx2->first);
-							atom2.store(tx2->second.old_val);
-						}
-					}
-					tx_map.clear();
-					++num_retries;
-					return false;
-				}
-			}
-		}
-
-		// Set new values / restore reads from hold status
-		for(auto txp = tx_list; txp != tx_list + tx_list_size; txp++) {
-			auto tx = *txp;
-			node_idx_t store_val = tx->second.new_val != INV_NODE ? tx->second.new_val : tx->second.old_val;
-
-			auto &atom = get_node_atom(tx->first);
-			// If we don't have an old value, cause we only stored, grab one real quick so we can lock it.
-			if(tx->second.old_val == INV_NODE) {
-				node_idx_t old_val = atom.load();
-				do {
-					int count = 0;
-					while(old_val <= TX_HOLD_NODE) {
-						jo_yield_backoff(&count);
-						old_val = atom.load();
-					}
-				} while(!atom.compare_exchange_weak(old_val, store_val));
-			} else {
-				atom.store(store_val);
-			}
-		}
-
-		// TX success!
-		tx_map.clear();
+// return false if failed and tx must be retried
+bool transaction_t::commit() {
+	if(!tx_map.size()) {
 		return true;
 	}
-};
 
+	const tx_map_t::entry_t **tx_list = (const tx_map_t::entry_t **)jo_alloca(tx_map.size() * sizeof(*tx_list));
+	int tx_list_size = 0;
+	for(auto tx = tx_map.begin(); tx; tx++) {
+		tx_list[tx_list_size++] = tx.get();
+	}
 
-struct env_t {
-	// for iterating them all, otherwise unused.
-	list_ptr_t vars;
-	//hash_map_ptr_t fast_map;
-	jo_hash_map<node_idx_t, node_idx_t> fast_map;
-	env_ptr_t parent;
+	pdqsort(tx_list, tx_list + tx_list_size, [](const tx_map_t::entry_t *a, const tx_map_t::entry_t *b) {
+		return a->first < b->first;
+	});
 
-	transaction_ptr_t tx;
-
-	env_t() : vars(new_list()), fast_map(), parent(), tx() {}
-	env_t(env_ptr_t p) : vars(new_list()), fast_map(), parent(p) {
-		if(p) {
-			tx = p->tx;
+	// Transition all values to hold
+	for(auto txp = tx_list; txp != tx_list + tx_list_size; txp++) {
+		auto tx = *txp;
+		// Write stomp?
+		if(tx->second.old_val != INV_NODE) {
+			auto &atom = get_node_atom(tx->first);
+			long long lock_type = tx->second.new_val != INV_NODE ? TX_HOLD_NODE : TX_R_LOCK;
+			int num_retry = 0;
+			compex_retry:
+			// use strong here since the cost of a spurious failure can be significant
+			if(!atom.compare_exchange_strong(tx->second.old_val, lock_type)) {
+				// Don't abort if its just a read-lock. Instead retry.
+				if(atom.load() == TX_R_LOCK) {
+					jo_yield_backoff(&num_retry);
+					goto compex_retry;
+				}
+				// restore old values... we failed
+				for(auto tx2p = tx_list; tx2p != txp; tx2p++) {
+					auto tx2 = *tx2p;
+					// Write stomp? ignore these... nothing to restore.
+					if(tx2->second.old_val != INV_NODE) {
+						auto &atom2 = get_node_atom(tx2->first);
+						atom2.store(tx2->second.old_val);
+					}
+				}
+				tx_map.clear();
+				++num_retries;
+				return false;
+			}
 		}
 	}
 
-	void begin_transaction() {
-		if(!tx) {
-			tx = new_transaction();
-		}
-	}
+	// Set new values / restore reads from hold status
+	for(auto txp = tx_list; txp != tx_list + tx_list_size; txp++) {
+		auto tx = *txp;
+		node_idx_t store_val = tx->second.new_val != INV_NODE ? tx->second.new_val : tx->second.old_val;
 
-	bool end_transaction() {
-		bool ret = tx->commit();
-		if(ret) {
-			tx = parent ? parent->tx : nullptr;
+		auto &atom = get_node_atom(tx->first);
+		// If we don't have an old value, cause we only stored, grab one real quick so we can lock it.
+		if(tx->second.old_val == INV_NODE) {
+			node_idx_t old_val = atom.load();
+			do {
+				int count = 0;
+				while(old_val <= TX_HOLD_NODE) {
+					jo_yield_backoff(&count);
+					old_val = atom.load();
+				}
+			} while(!atom.compare_exchange_weak(old_val, store_val));
 		} else {
-			stm_retries++;
-		}
-		return ret;
-	}
-
-	node_idx_t get(node_idx_t name) const {
-		auto it = fast_map.find(name, node_sym_eq);
-		if(it.third) {
-			return it.second;
-		}
-		if(parent.ptr) {
-			return parent.ptr->get(name);
-		}
-		return INV_NODE;
-	}
-
-	node_idx_t get(const char * name) const {
-		return get(new_node_symbol(name));
-	}
-
-	void remove(node_idx_t name) {
-		auto it = fast_map.find(name, node_sym_eq);
-		if(it.third) {
-			//vars = vars->erase(it.second);
-			fast_map.dissoc(it.first, node_sym_eq);
-			return;
-		}
-		if(parent.ptr) {
-			parent->remove(name);
+			atom.store(store_val);
 		}
 	}
 
-	void set(node_idx_t name, node_idx_t value) {
-		//node_idx_t idx = new_node_var(name, value, NODE_FLAG_FOREVER);
-		//vars = vars->push_front(idx);
-		fast_map.assoc(name, value, node_sym_eq);
-		assert(fast_map.contains(name, node_sym_eq));
+	// TX success!
+	tx_map.clear();
+	return true;
+}
+
+
+env_t::env_t() : vars(new_list()), fast_map(), parent(), tx() {}
+env_t::env_t(env_ptr_t p) : vars(new_list()), fast_map(), parent(p) {
+	if(p) {
+		tx = p->tx;
 	}
+}
 
-	void set(const char *name, node_idx_t value) {
-		//node_idx_t idx = new_node_var(name, value, NODE_FLAG_FOREVER);
-		//vars = vars->push_front(idx);
-		node_idx_t sym = new_node_symbol(name, NODE_FLAG_FOREVER);
-		fast_map.assoc(sym, value, node_sym_eq);
-		assert(fast_map.contains(sym, node_sym_eq));
+void env_t::begin_transaction() {
+	if(!tx) {
+		tx = new_transaction();
 	}
+}
 
-	// sets the map only, but cannot iterate it. for dotimes and stuffs.
-	void set_temp(node_idx_t name, node_idx_t value) {
-		fast_map.assoc(name, value, node_sym_eq);
-		assert(fast_map.contains(name, node_sym_eq));
+bool env_t::end_transaction() {
+	bool ret = tx->commit();
+	if(ret) {
+		tx = parent ? parent->tx : nullptr;
+	} else {
+		stm_retries++;
 	}
+	return ret;
+}
 
-	void print_map(int depth = 0) {
-		printf("%*s{", depth, "");
-		for(auto it = fast_map.begin(); it; it++) {
-			print_node(it->first, depth);
-			printf(" = ");
-			print_node(it->second, depth);
-			printf(",\n");
-		}
-		printf("%*s}\n", depth, "");
+node_idx_t env_t::get(node_idx_t name) const {
+	auto it = fast_map.find(name, node_sym_eq);
+	if(it.third) {
+		return it.second;
 	}
-};
-
-struct lazy_list_iterator_t {
-	env_ptr_t env;
-	node_idx_t cur;
-	node_idx_t val;
-	jo_vector<node_idx_t> next_list;
-	node_idx_unsafe_t next_idx;
-
-	lazy_list_iterator_t(const node_t *node) : env(), cur(), val(NIL_NODE), next_list(), next_idx() {
-		if(get_node_type(node) == NODE_LAZY_LIST) {
-			env = get_node_env(node);
-			cur = eval_node(env, get_node_lazy_fn(node));
-			if(!done()) {
-				val = get_node_list(cur)->first_value();
-			}
-		}
+	if(parent.ptr) {
+		return parent.ptr->get(name);
 	}
+	return INV_NODE;
+}
 
-	lazy_list_iterator_t(node_idx_t node_idx) : env(), cur(node_idx), val(NIL_NODE), next_list(), next_idx() {
-		if(get_node_type(cur) == NODE_LAZY_LIST) {
-			env = get_node_env(cur);
-			cur = eval_node(env, get_node_lazy_fn(cur));
-			if(!done()) {
-				val = get_node_list(cur)->first_value();
-			}
-		}
+node_idx_t env_t::get(const char * name) const {
+	return get(new_node_symbol(name));
+}
+
+void env_t::remove(node_idx_t name) {
+	auto it = fast_map.find(name, node_sym_eq);
+	if(it.third) {
+		//vars = vars->erase(it.second);
+		fast_map.dissoc(it.first, node_sym_eq);
+		return;
 	}
-
-	bool done() const {
-		return next_idx >= (node_idx_unsafe_t)next_list.size() && !get_node_list(cur);
+	if(parent.ptr) {
+		parent->remove(name);
 	}
+}
 
-	node_idx_t next() {
-		if(next_idx < next_list.size()) {
-			val = next_list[next_idx++];
-			return val;
-		}
-		if(done()) {
-			return INV_NODE;
-		}
-		cur = eval_list(env, get_node_list(cur)->rest());
+void env_t::set(node_idx_t name, node_idx_t value) {
+	//node_idx_t idx = new_node_var(name, value, NODE_FLAG_FOREVER);
+	//vars = vars->push_front(idx);
+	fast_map.assoc(name, value, node_sym_eq);
+	assert(fast_map.contains(name, node_sym_eq));
+}
+
+void env_t::set(const char *name, node_idx_t value) {
+	//node_idx_t idx = new_node_var(name, value, NODE_FLAG_FOREVER);
+	//vars = vars->push_front(idx);
+	node_idx_t sym = new_node_symbol(name, NODE_FLAG_FOREVER);
+	fast_map.assoc(sym, value, node_sym_eq);
+	assert(fast_map.contains(sym, node_sym_eq));
+}
+
+// sets the map only, but cannot iterate it. for dotimes and stuffs.
+void env_t::set_temp(node_idx_t name, node_idx_t value) {
+	fast_map.assoc(name, value, node_sym_eq);
+	assert(fast_map.contains(name, node_sym_eq));
+}
+
+void env_t::print_map(int depth) {
+	printf("%*s{", depth, "");
+	for(auto it = fast_map.begin(); it; it++) {
+		print_node(it->first, depth);
+		printf(" = ");
+		print_node(it->second, depth);
+		printf(",\n");
+	}
+	printf("%*s}\n", depth, "");
+}
+
+
+lazy_list_iterator_t::lazy_list_iterator_t(const node_t *node) : env(), cur(), val(NIL_NODE), next_list(), next_idx() {
+	if(get_node_type(node) == NODE_LAZY_LIST) {
+		env = get_node_env(node);
+		cur = eval_node(env, get_node_lazy_fn(node));
 		if(!done()) {
 			val = get_node_list(cur)->first_value();
-		} else {
-			val = INV_NODE;
 		}
+	}
+}
+
+lazy_list_iterator_t::lazy_list_iterator_t(node_idx_t node_idx) : env(), cur(node_idx), val(NIL_NODE), next_list(), next_idx() {
+	if(get_node_type(cur) == NODE_LAZY_LIST) {
+		env = get_node_env(cur);
+		cur = eval_node(env, get_node_lazy_fn(cur));
+		if(!done()) {
+			val = get_node_list(cur)->first_value();
+		}
+	}
+}
+
+bool lazy_list_iterator_t::done() const {
+	return next_idx >= (node_idx_unsafe_t)next_list.size() && !get_node_list(cur);
+}
+
+node_idx_t lazy_list_iterator_t::next() {
+	if(next_idx < next_list.size()) {
+		val = next_list[next_idx++];
 		return val;
 	}
-
-	node_idx_t next_fn() {
-		if(done()) {
-			return NIL_NODE;
-		}
-		return new_node_list(get_node_list(cur)->rest());
+	if(done()) {
+		return INV_NODE;
 	}
-
-	node_idx_t next_fn(long long n) {
-		for(long long i = 0; i < n; i++) {
-			next();
-		}
-		if(done()) {
-			return NIL_NODE;
-		}
-		return new_node_list(get_node_list(cur)->rest());
+	cur = eval_list(env, get_node_list(cur)->rest());
+	if(!done()) {
+		val = get_node_list(cur)->first_value();
+	} else {
+		val = INV_NODE;
 	}
+	return val;
+}
 
-	node_idx_t nth(long long n) {
-		node_idx_t res = val;
-		while(n-- > 0 && !done()) {
-			next();
-		}
-		return val;
+node_idx_t lazy_list_iterator_t::next_fn() {
+	if(done()) {
+		return NIL_NODE;
 	}
+	return new_node_list(get_node_list(cur)->rest());
+}
 
-	operator bool() const {
-		return !done();
+node_idx_t lazy_list_iterator_t::next_fn(long long n) {
+	for(long long i = 0; i < n; i++) {
+		next();
 	}
-
-	list_ptr_t all(long long n = INT_MAX) {
-		list_ptr_t res = new_list();
-		while(!done() && n-- > 0) {
-			res->push_back_inplace(val);
-			next();
-		}
-		return res;
+	if(done()) {
+		return NIL_NODE;
 	}
+	return new_node_list(get_node_list(cur)->rest());
+}
 
-	// fetch the next N values, and put them into next_list
-	void prefetch(long long n) {
-		// already prefetched at least n values?
-		if(next_list.size() > n || done()) {
-			return;
-		}
-		jo_vector<node_idx_t> res;
-		while(n-- > 0 && !done()) {
-			res.push_back(val);
-			next();
-		}
-		next_list = std::move(res);
-		next_idx = 0;
+node_idx_t lazy_list_iterator_t::nth(long long n) {
+	node_idx_t res = val;
+	while(n-- > 0 && !done()) {
+		next();
 	}
-};
+	return val;
+}
 
-struct node_t {
-	std::atomic<int> ref_count;
-	int type;
-	int flags;
-	jo_string t_string;
-	list_ptr_t t_list;
-	object_ptr_t t_object;
-	node_idx_t t_meta;
-	native_func_ptr_t t_native_function;
-	atomic_node_idx_t t_atom;
-	env_ptr_t t_env;
-	struct {
-		vector_ptr_t args;
-		list_ptr_t body;
-		size_t fixed_args_count; // For varargs functions, number of arguments before &
-	} t_func;
-	// var, delay, lazy_fn, reduced
-	node_idx_t t_extra;
-	union {
-		bool t_bool;
-		// most implementations combine these as "number", but at the moment that sounds silly
-		long long t_int;
-		double t_float;
-		FILE *t_file;
-		void *t_dir;
-		void *t_pointer;
-		native_function_t t_nfunc_raw;
-		volatile unsigned long long t_thread_id;
-	};
+lazy_list_iterator_t::operator bool() const {
+	return !done();
+}
 
-	inline list_ptr_t &as_list() { return t_list; }
-	inline vector_ptr_t &as_vector() { return t_object.cast<vector_t>(); }
-	inline matrix_ptr_t &as_matrix() { return t_object.cast<matrix_t>(); }
-	inline hash_map_ptr_t &as_hash_map() { return t_object.cast<hash_map_t>(); }
-	inline hash_set_ptr_t &as_hash_set() { return t_object.cast<hash_set_t>(); }
-	inline queue_ptr_t &as_queue() { return t_object.cast<queue_t>(); }
-
-	inline const vector_ptr_t &as_vector() const { return t_object.cast<vector_t>(); }
-	inline const matrix_ptr_t &as_matrix() const { return t_object.cast<matrix_t>(); }
-	inline const hash_map_ptr_t &as_hash_map() const { return t_object.cast<hash_map_t>(); }
-	inline const hash_set_ptr_t &as_hash_set() const { return t_object.cast<hash_set_t>(); }
-	inline const queue_ptr_t &as_queue() const { return t_object.cast<queue_t>(); }
-
-	node_t()
-		: ref_count()
-		, type(NODE_NIL)
-		, flags(0)
-		, t_string()
-		, t_list()
-		, t_object()
-		, t_native_function()
-		, t_atom()
-		, t_env()
-		, t_func()
-		, t_extra()
-		, t_int(0)
-	{
+list_ptr_t lazy_list_iterator_t::all(long long n) {
+	list_ptr_t res = new_list();
+	while(!done() && n-- > 0) {
+		res->push_back_inplace(val);
+		next();
 	}
+	return res;
+}
 
-	// copy constructor
-	node_t(const node_t &other)
+// fetch the next N values, and put them into next_list
+void lazy_list_iterator_t::prefetch(long long n) {
+	// already prefetched at least n values?
+	if(next_list.size() > n || done()) {
+		return;
+	}
+	jo_vector<node_idx_t> res;
+	while(n-- > 0 && !done()) {
+		res.push_back(val);
+		next();
+	}
+	next_list = std::move(res);
+	next_idx = 0;
+}
+
+
+inline list_ptr_t & node_t::as_list() { return t_list; }
+inline vector_ptr_t & node_t::as_vector() { return t_object.cast<vector_t>(); }
+inline matrix_ptr_t & node_t::as_matrix() { return t_object.cast<matrix_t>(); }
+inline hash_map_ptr_t & node_t::as_hash_map() { return t_object.cast<hash_map_t>(); }
+inline hash_set_ptr_t & node_t::as_hash_set() { return t_object.cast<hash_set_t>(); }
+inline queue_ptr_t & node_t::as_queue() { return t_object.cast<queue_t>(); }
+
+inline const vector_ptr_t & node_t::as_vector() const { return t_object.cast<vector_t>(); }
+inline const matrix_ptr_t & node_t::as_matrix() const { return t_object.cast<matrix_t>(); }
+inline const hash_map_ptr_t & node_t::as_hash_map() const { return t_object.cast<hash_map_t>(); }
+inline const hash_set_ptr_t & node_t::as_hash_set() const { return t_object.cast<hash_set_t>(); }
+inline const queue_ptr_t & node_t::as_queue() const { return t_object.cast<queue_t>(); }
+
+node_t::node_t()
+	: ref_count()
+	, type(NODE_NIL)
+	, flags(0)
+	, t_string()
+	, t_list()
+	, t_object()
+	, t_native_function()
+	, t_atom()
+	, t_env()
+	, t_func()
+	, t_extra()
+	, t_int(0)
+{
+}
+
+// copy constructor
+node_t::node_t(const node_t &other)
 	: ref_count()
 	, type(other.type)
 	, flags(other.flags)
@@ -492,11 +375,11 @@ struct node_t {
 	, t_extra(other.t_extra)
 	, t_int(other.t_int)
 	, t_atom(other.t_atom)
-	{
-	}
+{
+}
 
-	// move constructor
-	node_t(node_t &&other)
+// move constructor
+node_t::node_t(node_t &&other)
 	: type(other.type)
 	, flags(other.flags)
 	, t_string(std::move(other.t_string))
@@ -508,549 +391,545 @@ struct node_t {
 	, t_extra(other.t_extra)
 	, t_int(other.t_int)
 	, t_atom(other.t_atom)
-	{
+{
+}
+
+// move assignment operator
+node_t & node_t::operator=(node_t &&other) {
+	type = other.type;
+	flags = other.flags;
+	t_string = std::move(other.t_string);
+	t_list = std::move(other.t_list);
+	t_object = std::move(other.t_object);
+	t_native_function = other.t_native_function;
+	t_atom.store(other.t_atom.load());
+	t_env = std::move(other.t_env);
+	t_func = std::move(other.t_func);
+	t_extra = other.t_extra;
+	t_int = other.t_int;
+	return *this;
+}
+
+void node_t::release() {
+	ref_count = 0;
+	type = NODE_NIL;
+	flags = NODE_FLAG_GARBAGE;
+	t_list = nullptr;
+	t_object = nullptr;
+	t_native_function = nullptr;
+	t_atom.store(0);
+	t_env = nullptr;
+	t_func.args = nullptr;
+	t_func.body = nullptr;
+	t_extra = 0;
+	t_int = 0;
+}
+
+inline bool node_t::is_symbol() const { return type == NODE_SYMBOL; }
+inline bool node_t::is_keyword() const { return type == NODE_KEYWORD; }
+inline bool node_t::is_list() const { return type == NODE_LIST; }
+inline bool node_t::is_vector() const { return type == NODE_VECTOR; }
+inline bool node_t::is_matrix() const { return type == NODE_MATRIX; }
+inline bool node_t::is_hash_map() const { return type == NODE_HASH_MAP; }
+inline bool node_t::is_hash_set() const { return type == NODE_HASH_SET; }
+inline bool node_t::is_queue() const { return type == NODE_QUEUE; }
+inline bool node_t::is_lazy_list() const { return type == NODE_LAZY_LIST; }
+inline bool node_t::is_string() const { return type == NODE_STRING; }
+inline bool node_t::is_func() const { return type == NODE_FUNC; }
+inline bool node_t::is_native_func() const { return type == NODE_NATIVE_FUNC; }
+inline bool node_t::is_macro() const { return flags & NODE_FLAG_MACRO;}
+inline bool node_t::is_float() const { return type == NODE_FLOAT; }
+inline bool node_t::is_bool() const { return type == NODE_BOOL; }
+inline bool node_t::is_nil() const { return type == NODE_NIL; }
+inline bool node_t::is_int() const { return type == NODE_INT; }
+inline bool node_t::is_file() const { return type == NODE_FILE; }
+inline bool node_t::is_dir() const { return type == NODE_DIR; }
+inline bool node_t::is_pointer() const { return type == NODE_POINTER; }
+inline bool node_t::is_atom() const { return type == NODE_ATOM; }
+inline bool node_t::is_future() const { return type == NODE_FUTURE; }
+inline bool node_t::is_promise() const { return type == NODE_PROMISE; }
+inline bool node_t::is_record() const { return type == NODE_RECORD; }
+
+inline bool node_t::is_seq() const { return is_list() || is_lazy_list() || is_hash_map() || is_hash_set() || is_vector() || is_string(); }
+inline bool node_t::can_eval() const { return is_symbol() || is_keyword() || is_list() || is_vector() || is_hash_map() || is_hash_set() || is_func() || is_native_func(); }
+
+// first, more?
+typedef jo_pair<node_idx_t, bool> seq_first_t;
+seq_first_t node_t::seq_first() const {
+	if(is_list()) return seq_first_t(t_list->first_value(), !t_list->empty());
+	if(is_vector()) return seq_first_t(as_vector()->first_value(), !as_vector()->empty());
+	if(is_hash_map()) {
+		if(as_hash_map()->empty()) return seq_first_t(NIL_NODE, false);
+		auto e = as_hash_map()->first();
+		return seq_first_t(new_node_vector(vector_va(e.first, e.second)), true);
 	}
-
-	// move assignment operator
-	node_t &operator=(node_t &&other) {
-		type = other.type;
-		flags = other.flags;
-		t_string = std::move(other.t_string);
-		t_list = std::move(other.t_list);
-		t_object = std::move(other.t_object);
-		t_native_function = other.t_native_function;
-		t_atom.store(other.t_atom.load());
-		t_env = std::move(other.t_env);
-		t_func = std::move(other.t_func);
-		t_extra = other.t_extra;
-		t_int = other.t_int;
-		return *this;
+	if(is_hash_set()) {
+		if(as_hash_set()->empty()) return seq_first_t(NIL_NODE, false);
+		return seq_first_t(as_hash_set()->first_value(), true);
 	}
-
-	void release() {
-		ref_count = 0;
-		type = NODE_NIL;
-		flags = NODE_FLAG_GARBAGE;
-		t_list = nullptr;
-		t_object = nullptr;
-		t_native_function = nullptr;
-		t_atom.store(0);
-		t_env = nullptr;
-		t_func.args = nullptr;
-		t_func.body = nullptr;
-		t_extra = 0;
-		t_int = 0;
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		if(lit.done()) return seq_first_t(NIL_NODE, false);
+		return seq_first_t(lit.val, true);
 	}
-
-	inline bool is_symbol() const { return type == NODE_SYMBOL; }
-	inline bool is_keyword() const { return type == NODE_KEYWORD; }
-	inline bool is_list() const { return type == NODE_LIST; }
-	inline bool is_vector() const { return type == NODE_VECTOR; }
-	inline bool is_matrix() const { return type == NODE_MATRIX; }
-	inline bool is_hash_map() const { return type == NODE_HASH_MAP; }
-	inline bool is_hash_set() const { return type == NODE_HASH_SET; }
-	inline bool is_queue() const { return type == NODE_QUEUE; }
-	inline bool is_lazy_list() const { return type == NODE_LAZY_LIST; }
-	inline bool is_string() const { return type == NODE_STRING; }
-	inline bool is_func() const { return type == NODE_FUNC; }
-	inline bool is_native_func() const { return type == NODE_NATIVE_FUNC; }
-	inline bool is_macro() const { return flags & NODE_FLAG_MACRO;}
-	inline bool is_float() const { return type == NODE_FLOAT; }
-	inline bool is_bool() const { return type == NODE_BOOL; }
-	inline bool is_nil() const { return type == NODE_NIL; }
-	inline bool is_int() const { return type == NODE_INT; }
-	inline bool is_file() const { return type == NODE_FILE; }
-	inline bool is_dir() const { return type == NODE_DIR; }
-	inline bool is_pointer() const { return type == NODE_POINTER; }
-	inline bool is_atom() const { return type == NODE_ATOM; }
-	inline bool is_future() const { return type == NODE_FUTURE; }
-	inline bool is_promise() const { return type == NODE_PROMISE; }
-	inline bool is_record() const { return type == NODE_RECORD; }
-
-	inline bool is_seq() const { return is_list() || is_lazy_list() || is_hash_map() || is_hash_set() || is_vector() || is_string(); }
-	inline bool can_eval() const { return is_symbol() || is_keyword() || is_list() || is_vector() || is_hash_map() || is_hash_set() || is_func() || is_native_func(); }
-
-	// first, more?
-	typedef jo_pair<node_idx_t, bool> seq_first_t;
-	seq_first_t seq_first() const {
-		if(is_list()) return seq_first_t(t_list->first_value(), !t_list->empty());
-		if(is_vector()) return seq_first_t(as_vector()->first_value(), !as_vector()->empty());
-		if(is_hash_map()) {
-			if(as_hash_map()->empty()) return seq_first_t(NIL_NODE, false);
-			auto e = as_hash_map()->first();
-			return seq_first_t(new_node_vector(vector_va(e.first, e.second)), true);
-		}
-		if(is_hash_set()) {
-			if(as_hash_set()->empty()) return seq_first_t(NIL_NODE, false);
-			return seq_first_t(as_hash_set()->first_value(), true);
-		}
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			if(lit.done()) return seq_first_t(NIL_NODE, false);
-			return seq_first_t(lit.val, true);
-		}
-		if(is_string()) {
-			if(!t_string.length()) return seq_first_t(NIL_NODE, false);
-			return seq_first_t(new_node_int(t_string.c_str()[0], NODE_FLAG_CHAR), true);
-		}
-		return seq_first_t(NIL_NODE, false);
+	if(is_string()) {
+		if(!t_string.length()) return seq_first_t(NIL_NODE, false);
+		return seq_first_t(new_node_int(t_string.c_str()[0], NODE_FLAG_CHAR), true);
 	}
+	return seq_first_t(NIL_NODE, false);
+}
 
-	// second
-	typedef jo_pair<node_idx_t, bool> seq_second_t;
-	seq_second_t seq_second() const {
-		if(is_list()) return seq_second_t(t_list->second_value(), t_list->size() >= 2);
-		if(is_vector()) return seq_second_t(as_vector()->nth(1), as_vector()->size() >= 2);
-		if(is_hash_map()) {
-			if(as_hash_map()->size() < 2) return seq_second_t(NIL_NODE, false);
-			auto e = as_hash_map()->second();
-			return seq_second_t(new_node_vector(vector_va(e.first, e.second)), true);
-		}
-		if(is_hash_set()) {
-			if(as_hash_set()->size() < 2) return seq_second_t(NIL_NODE, false);
-			return seq_second_t(as_hash_set()->second_value(), true);
-		}
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			if(lit.done()) return seq_second_t(NIL_NODE, false);
-			lit.next();
-			if(lit.done()) return seq_second_t(NIL_NODE, false);
-			return seq_second_t(lit.val, true);
-		}
-		if(is_string()) {
-			if(t_string.length() < 2) return seq_second_t(NIL_NODE, false);
-			return seq_second_t(new_node_int(t_string.c_str()[1], NODE_FLAG_CHAR), true);
-		}
-		return seq_second_t(NIL_NODE, false);
+// second
+typedef jo_pair<node_idx_t, bool> seq_second_t;
+seq_second_t node_t::seq_second() const {
+	if(is_list()) return seq_second_t(t_list->second_value(), t_list->size() >= 2);
+	if(is_vector()) return seq_second_t(as_vector()->nth(1), as_vector()->size() >= 2);
+	if(is_hash_map()) {
+		if(as_hash_map()->size() < 2) return seq_second_t(NIL_NODE, false);
+		auto e = as_hash_map()->second();
+		return seq_second_t(new_node_vector(vector_va(e.first, e.second)), true);
 	}
-
-	typedef jo_pair<node_idx_t, bool> seq_rest_t;
-	seq_rest_t seq_rest() const {
-		if(is_list()) {
-			if(t_list->empty()) return seq_rest_t(NIL_NODE, false);
-			return seq_rest_t(new_node_list(t_list->rest()), true);
-		}
-		if(is_vector()) {
-			if(as_vector()->empty()) return seq_rest_t(NIL_NODE, false);
-			return seq_rest_t(new_node_vector(as_vector()->rest()), true);
-		}
-		if(is_hash_map()) {
-			if(as_hash_map()->empty()) return seq_rest_t(NIL_NODE, false);
-			return seq_rest_t(new_node_hash_map(as_hash_map()->rest()), true);
-		}
-		if(is_hash_set()) {
-			if(as_hash_set()->empty()) return seq_rest_t(NIL_NODE, false);
-			return seq_rest_t(new_node_hash_set(as_hash_set()->rest()), true);
-		}
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			if(lit.done()) return seq_rest_t(NIL_NODE, false);
-			return seq_rest_t(new_node_lazy_list(t_env, lit.next_fn()), true);
-		}
-		if(is_string()) {
-			if(!t_string.length()) return seq_rest_t(NIL_NODE, false);
-			return seq_rest_t(new_node_string(t_string.substr(1)), true);
-		}
-		return seq_rest_t(NIL_NODE, false);
+	if(is_hash_set()) {
+		if(as_hash_set()->size() < 2) return seq_second_t(NIL_NODE, false);
+		return seq_second_t(as_hash_set()->second_value(), true);
 	}
-
-	// first, rest, more?
-	typedef jo_tuple<node_idx_t, node_idx_t, bool> seq_first_rest_t;
-	seq_first_rest_t seq_first_rest() const {
-		if(is_list()) {
-			if(t_list->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
-			return seq_first_rest_t(t_list->first_value(), new_node_list(t_list->rest()), true);
-		}
-		if(is_vector()) {
-			if(as_vector()->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
-			return seq_first_rest_t(as_vector()->first_value(), new_node_vector(as_vector()->rest()), true);
-		}
-		if(is_hash_map()) {
-			if(as_hash_map()->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
-			auto e = as_hash_map()->first();
-			return seq_first_rest_t(new_node_vector(vector_va(e.first, e.second)), new_node_hash_map(as_hash_map()->rest()), true);
-		}
-		if(is_hash_set()) {
-			if(as_hash_set()->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
-			return seq_first_rest_t(as_hash_set()->first_value(), new_node_hash_set(as_hash_set()->rest()), true);
-		}
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			if(lit.done()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
-			return seq_first_rest_t(lit.val, new_node_lazy_list(t_env, lit.next_fn()), true);
-		}
-		if(is_string() && t_string.length()) {
-			 if(!t_string.length()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
-			 return seq_first_rest_t(INT_0_NODE + t_string.c_str()[0], new_node_string(t_string.substr(1)), true);
-		}
-		return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		if(lit.done()) return seq_second_t(NIL_NODE, false);
+		lit.next();
+		if(lit.done()) return seq_second_t(NIL_NODE, false);
+		return seq_second_t(lit.val, true);
 	}
-
-	bool seq_empty() const {
-		if(is_list()) return t_list->empty();
-		if(is_vector()) return as_vector()->empty();
-		if(is_hash_map()) return as_hash_map()->size() == 0;
-		if(is_hash_set()) return as_hash_set()->size() == 0;
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			return lit.done();
-		}
-		if(is_string() && t_string.length()) return false;
-		return true;
+	if(is_string()) {
+		if(t_string.length() < 2) return seq_second_t(NIL_NODE, false);
+		return seq_second_t(new_node_int(t_string.c_str()[1], NODE_FLAG_CHAR), true);
 	}
+	return seq_second_t(NIL_NODE, false);
+}
 
-	typedef jo_pair<node_idx_t, bool> seq_take_t;
-	seq_take_t seq_take(size_t n) const {
-		if(is_list()) {
-			if(t_list->empty()) return seq_take_t(NIL_NODE, false);
-			return seq_take_t(new_node_list(t_list->take(n)), true);
-		}
-		if(is_vector()) {
-			if(as_vector()->empty()) return seq_take_t(NIL_NODE, false);
-			return seq_take_t(new_node_vector(as_vector()->take(n)), true);
-		}
-		if(is_hash_map()) {
-			if(as_hash_map()->empty()) return seq_take_t(NIL_NODE, false);
-			return seq_take_t(new_node_hash_map(as_hash_map()->take(n)), true);
-		}
-		if(is_hash_set()) {
-			if(as_hash_set()->empty()) return seq_take_t(NIL_NODE, false);
-			return seq_take_t(new_node_hash_set(as_hash_set()->take(n)), true);
-		}
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			if(lit.done()) return seq_take_t(NIL_NODE, false);
-			return seq_take_t(new_node_list(lit.all(n)), true);
-		}
-		if(is_string()) {
-			if(!t_string.length()) return seq_take_t(NIL_NODE, false);
-			return seq_take_t(new_node_string(t_string.substr(0, n)), true);
-		}
-		return seq_take_t(NIL_NODE, false);
+typedef jo_pair<node_idx_t, bool> seq_rest_t;
+seq_rest_t node_t::seq_rest() const {
+	if(is_list()) {
+		if(t_list->empty()) return seq_rest_t(NIL_NODE, false);
+		return seq_rest_t(new_node_list(t_list->rest()), true);
 	}
-
-	node_idx_t seq_drop(size_t n) const {
-		if(is_list()) return new_node_list(t_list->drop(n));
-		if(is_vector()) return new_node_vector(as_vector()->drop(n));
-		if(is_hash_map()) return new_node_hash_map(as_hash_map()->drop(n));
-		if(is_hash_set()) return new_node_hash_set(as_hash_set()->drop(n));
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			return new_node_list(lit.all(n));
-		}
-		if(is_string() && t_string.length()) return new_node_string(t_string.substr(n));
-		return NIL_NODE;
+	if(is_vector()) {
+		if(as_vector()->empty()) return seq_rest_t(NIL_NODE, false);
+		return seq_rest_t(new_node_vector(as_vector()->rest()), true);
 	}
-
-	size_t seq_size() const {
-		if(is_list()) return t_list->size();
-		if(is_vector()) return as_vector()->size();
-		if(is_hash_map()) return as_hash_map()->size();
-		if(is_hash_set()) return as_hash_set()->size();
-		if(is_lazy_list()) {
-			lazy_list_iterator_t lit(this);
-			return lit.all()->size();
-		}
-		if(is_string() && t_string.length()) return t_string.length();
-		return NIL_NODE;
+	if(is_hash_map()) {
+		if(as_hash_map()->empty()) return seq_rest_t(NIL_NODE, false);
+		return seq_rest_t(new_node_hash_map(as_hash_map()->rest()), true);
 	}
-
-	void seq_push_back(node_idx_t x) {
-		if(is_list()) {
-			t_list = t_list->push_back(x);
-		} else if(is_vector()) {
-			t_object = as_vector()->push_back(x).cast<jo_object>();
-		} else if(is_hash_map()) {
-			warnf("map.push_back: not implemented");
-		} else if(is_hash_set()) {
-			warnf("hash_set.push_back: not implemented");
-		} else if(is_lazy_list()) {
-			warnf("seq_push_back: not implemented for lazy lists");
-		} else if(is_string()) {
-			t_string += get_node_string(x);
-		}
+	if(is_hash_set()) {
+		if(as_hash_set()->empty()) return seq_rest_t(NIL_NODE, false);
+		return seq_rest_t(new_node_hash_set(as_hash_set()->rest()), true);
 	}
-
-	bool as_bool() const {
-		switch(type) {
-			case NODE_BOOL:   return t_bool;
-			case NODE_INT:    return t_int != 0;
-			case NODE_FLOAT:  return t_float != 0.0;
-			case NODE_SYMBOL:
-			case NODE_KEYWORD:
-			case NODE_STRING:
-			 	if(t_string == "nil") return false;
-				return t_string.length() > 0;
-			case NODE_LIST:
-			case NODE_LAZY_LIST:
-			case NODE_VECTOR:
-			case NODE_MATRIX:
-			case NODE_HASH_SET:
-			case NODE_HASH_MAP:    return true; // TODO
-			case NODE_NIL:
-			default:
-				return false;
-		}
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		if(lit.done()) return seq_rest_t(NIL_NODE, false);
+		return seq_rest_t(new_node_lazy_list(t_env, lit.next_fn()), true);
 	}
+	if(is_string()) {
+		if(!t_string.length()) return seq_rest_t(NIL_NODE, false);
+		return seq_rest_t(new_node_string(t_string.substr(1)), true);
+	}
+	return seq_rest_t(NIL_NODE, false);
+}
 
-	long long as_int() const {
-		switch(type) {
+// first, rest, more?
+typedef jo_tuple<node_idx_t, node_idx_t, bool> seq_first_rest_t;
+seq_first_rest_t node_t::seq_first_rest() const {
+	if(is_list()) {
+		if(t_list->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+		return seq_first_rest_t(t_list->first_value(), new_node_list(t_list->rest()), true);
+	}
+	if(is_vector()) {
+		if(as_vector()->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+		return seq_first_rest_t(as_vector()->first_value(), new_node_vector(as_vector()->rest()), true);
+	}
+	if(is_hash_map()) {
+		if(as_hash_map()->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+		auto e = as_hash_map()->first();
+		return seq_first_rest_t(new_node_vector(vector_va(e.first, e.second)), new_node_hash_map(as_hash_map()->rest()), true);
+	}
+	if(is_hash_set()) {
+		if(as_hash_set()->empty()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+		return seq_first_rest_t(as_hash_set()->first_value(), new_node_hash_set(as_hash_set()->rest()), true);
+	}
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		if(lit.done()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+		return seq_first_rest_t(lit.val, new_node_lazy_list(t_env, lit.next_fn()), true);
+	}
+	if(is_string() && t_string.length()) {
+			if(!t_string.length()) return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+			return seq_first_rest_t(INT_0_NODE + t_string.c_str()[0], new_node_string(t_string.substr(1)), true);
+	}
+	return seq_first_rest_t(NIL_NODE, NIL_NODE, false);
+}
+
+bool node_t::seq_empty() const {
+	if(is_list()) return t_list->empty();
+	if(is_vector()) return as_vector()->empty();
+	if(is_hash_map()) return as_hash_map()->size() == 0;
+	if(is_hash_set()) return as_hash_set()->size() == 0;
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		return lit.done();
+	}
+	if(is_string() && t_string.length()) return false;
+	return true;
+}
+
+typedef jo_pair<node_idx_t, bool> seq_take_t;
+seq_take_t node_t::seq_take(size_t n) const {
+	if(is_list()) {
+		if(t_list->empty()) return seq_take_t(NIL_NODE, false);
+		return seq_take_t(new_node_list(t_list->take(n)), true);
+	}
+	if(is_vector()) {
+		if(as_vector()->empty()) return seq_take_t(NIL_NODE, false);
+		return seq_take_t(new_node_vector(as_vector()->take(n)), true);
+	}
+	if(is_hash_map()) {
+		if(as_hash_map()->empty()) return seq_take_t(NIL_NODE, false);
+		return seq_take_t(new_node_hash_map(as_hash_map()->take(n)), true);
+	}
+	if(is_hash_set()) {
+		if(as_hash_set()->empty()) return seq_take_t(NIL_NODE, false);
+		return seq_take_t(new_node_hash_set(as_hash_set()->take(n)), true);
+	}
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		if(lit.done()) return seq_take_t(NIL_NODE, false);
+		return seq_take_t(new_node_list(lit.all(n)), true);
+	}
+	if(is_string()) {
+		if(!t_string.length()) return seq_take_t(NIL_NODE, false);
+		return seq_take_t(new_node_string(t_string.substr(0, n)), true);
+	}
+	return seq_take_t(NIL_NODE, false);
+}
+
+node_idx_t node_t::seq_drop(size_t n) const {
+	if(is_list()) return new_node_list(t_list->drop(n));
+	if(is_vector()) return new_node_vector(as_vector()->drop(n));
+	if(is_hash_map()) return new_node_hash_map(as_hash_map()->drop(n));
+	if(is_hash_set()) return new_node_hash_set(as_hash_set()->drop(n));
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		return new_node_list(lit.all(n));
+	}
+	if(is_string() && t_string.length()) return new_node_string(t_string.substr(n));
+	return NIL_NODE;
+}
+
+size_t node_t::seq_size() const {
+	if(is_list()) return t_list->size();
+	if(is_vector()) return as_vector()->size();
+	if(is_hash_map()) return as_hash_map()->size();
+	if(is_hash_set()) return as_hash_set()->size();
+	if(is_lazy_list()) {
+		lazy_list_iterator_t lit(this);
+		return lit.all()->size();
+	}
+	if(is_string() && t_string.length()) return t_string.length();
+	return NIL_NODE;
+}
+
+void node_t::seq_push_back(node_idx_t x) {
+	if(is_list()) {
+		t_list = t_list->push_back(x);
+	} else if(is_vector()) {
+		t_object = as_vector()->push_back(x).cast<jo_object>();
+	} else if(is_hash_map()) {
+		warnf("map.push_back: not implemented");
+	} else if(is_hash_set()) {
+		warnf("hash_set.push_back: not implemented");
+	} else if(is_lazy_list()) {
+		warnf("seq_push_back: not implemented for lazy lists");
+	} else if(is_string()) {
+		t_string += get_node_string(x);
+	}
+}
+
+bool node_t::as_bool() const {
+	switch(type) {
 		case NODE_BOOL:   return t_bool;
-		case NODE_INT:    return t_int;
-		case NODE_FLOAT:  return (long long)t_float;
-		case NODE_FUNC:
-		case NODE_VAR:
+		case NODE_INT:    return t_int != 0;
+		case NODE_FLOAT:  return t_float != 0.0;
 		case NODE_SYMBOL:
 		case NODE_KEYWORD:
-		case NODE_STRING: return atoi(t_string.c_str());
-		}
-		return 0;
-	}
-
-	double as_float() const {
-		switch(type) {
-		case NODE_BOOL:   return t_bool;
-		case NODE_INT:    return t_int;
-		case NODE_FLOAT:  return t_float;
-		case NODE_FUNC:
-		case NODE_VAR:
-		case NODE_SYMBOL:
-		case NODE_KEYWORD:
-		case NODE_STRING: return atof(t_string.c_str());
-		}
-		return 0;
-	}
-
-	jo_string as_string(int pretty = 0) const {
-		switch(type) {
-		case NODE_NIL:    return "nil";
-		case NODE_BOOL:   return t_bool ? "true" : "false";
-		case NODE_INT:
-			// only letter? TODO
-		 	if((flags & NODE_FLAG_CHAR) && jo_isletter(t_int)) {
-				if(pretty >= 2) {
-					if(t_int == 32) return "\\space";
-					if(t_int == 9) return "\\tab";
-					if(t_int == 10) return "\\newline";
-					if(t_int == 13) return "\\return";
-					return "\\" + jo_string(t_int);
-				}
-				return jo_string(t_int);
-			}
-			return va("%lld", t_int);
-		case NODE_FLOAT:
-			// Use %e for small numbers to preserve scientific notation
-			if (fabs(t_float) < 0.0001 && t_float != 0.0) {
-				return va("%.10e", t_float);
-			} else {
-				return va("%g", t_float);
-			}
+		case NODE_STRING:
+			if(t_string == "nil") return false;
+			return t_string.length() > 0;
 		case NODE_LIST:
-			{
-				jo_string s;
-				s = '(';
-				if(t_list.ptr) for(list_t::iterator it(t_list); it;) {
-					s += get_node(*it)->as_string(3);
-					++it;
-					if(it) {
-						s += " ";
-					}
-				}
-				s += ')';
-				return s;
-			}
-		case NODE_VECTOR:
-			{
-				jo_string s;
-				s = '[';
-				if(as_vector().ptr) for(auto it = as_vector()->begin(); it;) {
-					s += get_node(*it)->as_string(3);
-					++it;
-					if(it) {
-						s += " ";
-					}
-				}
-				s += ']';
-				return s;
-			}
-		case NODE_MATRIX:
-			{
-				matrix_ptr_t M = as_matrix();
-				jo_string s;
-				s = va("(matrix %d %d [", M->width, M->height);
-				for(int j = 0; j < M->height; ++j) {
-					for(int i = 0; i < M->width; ++i) {
-						s += get_node(M->get(i,j))->as_string(3);
-						if(i < M->width - 1) s += " ";
-					}
-					if(j < M->height - 1) s += ", ";
-				}
-				s += "])";
-				return s;
-			}
-		case NODE_HASH_MAP:
-			{
-				jo_string s;
-				s = '{';
-				if(as_hash_map().ptr) for(auto it = as_hash_map()->begin(); it;) {
-					s += get_node(it->first)->as_string(3);
-					s += " ";
-					s += get_node(it->second)->as_string(3);
-					++it;
-					if(it) {
-						s += ", ";
-					}
-				}
-				s += '}';
-				return s;
-			}
-		case NODE_RECORD:
-			{
-				jo_string s;
-				hash_map_ptr_t map = as_hash_map();
-
-				// Try to get the record type name
-				jo_string record_name = "Record";
-				auto type_it = map->find(new_node_keyword("type"), node_eq);
-				if (type_it.third) {
-					record_name = get_node(type_it.second)->t_string;
-				}
-
-				s = "#" + record_name + "{";
-
-				// Print the fields
-				int count = 0;
-				for(auto it = map->begin(); it;) {
-					// Skip printing the type field if we already used it
-					if (it->first && get_node_type(it->first) == NODE_KEYWORD &&
-						get_node(it->first)->t_string == "type") {
-						++it;
-						continue;
-					}
-
-					if (count++ > 0) {
-						s += ", ";
-					}
-
-					// Always print field names with colon prefix for consistency in records
-					if (get_node_type(it->first) == NODE_KEYWORD ||
-						get_node_type(it->first) == NODE_SYMBOL) {
-						s += ":" + get_node(it->first)->t_string;
-					} else {
-						s += get_node(it->first)->as_string(3);
-					}
-					s += " ";
-					s += get_node(it->second)->as_string(3);
-					++it;
-				}
-
-				s += '}';
-				return s;
-			}
-		case NODE_HASH_SET:
-			{
-				jo_string s;
-				s = "#{";
-				if(as_hash_set().ptr) for(auto it = as_hash_set()->begin(); it;) {
-					s += get_node(it->first)->as_string(3);
-					++it;
-					if(it) {
-						s += " ";
-					}
-				}
-				s += '}';
-				return s;
-			}
 		case NODE_LAZY_LIST:
-			{
-				int left = 2048;
-				jo_string s;
-				s = '(';
-				for(lazy_list_iterator_t lit(this); !lit.done() && left; --left) {
-					s += get_node(eval_node(lit.env, lit.val))->as_string(3);
-					lit.next();
-					if(!lit.done()) {
-						s += " ";
-					}
+		case NODE_VECTOR:
+		case NODE_MATRIX:
+		case NODE_HASH_SET:
+		case NODE_HASH_MAP:    return true; // TODO
+		case NODE_NIL:
+		default:
+			return false;
+	}
+}
+
+long long node_t::as_int() const {
+	switch(type) {
+	case NODE_BOOL:   return t_bool;
+	case NODE_INT:    return t_int;
+	case NODE_FLOAT:  return (long long)t_float;
+	case NODE_FUNC:
+	case NODE_VAR:
+	case NODE_SYMBOL:
+	case NODE_KEYWORD:
+	case NODE_STRING: return atoi(t_string.c_str());
+	}
+	return 0;
+}
+
+double node_t::as_float() const {
+	switch(type) {
+	case NODE_BOOL:   return t_bool;
+	case NODE_INT:    return t_int;
+	case NODE_FLOAT:  return t_float;
+	case NODE_FUNC:
+	case NODE_VAR:
+	case NODE_SYMBOL:
+	case NODE_KEYWORD:
+	case NODE_STRING: return atof(t_string.c_str());
+	}
+	return 0;
+}
+
+jo_string node_t::as_string(int pretty) const {
+	switch(type) {
+	case NODE_NIL:    return "nil";
+	case NODE_BOOL:   return t_bool ? "true" : "false";
+	case NODE_INT:
+		// only letter? TODO
+		if((flags & NODE_FLAG_CHAR) && jo_isletter(t_int)) {
+			if(pretty >= 2) {
+				if(t_int == 32) return "\\space";
+				if(t_int == 9) return "\\tab";
+				if(t_int == 10) return "\\newline";
+				if(t_int == 13) return "\\return";
+				return "\\" + jo_string(t_int);
+			}
+			return jo_string(t_int);
+		}
+		return va("%lld", t_int);
+	case NODE_FLOAT:
+		// Use %e for small numbers to preserve scientific notation
+		if (fabs(t_float) < 0.0001 && t_float != 0.0) {
+			return va("%.10e", t_float);
+		} else {
+			return va("%g", t_float);
+		}
+	case NODE_LIST:
+		{
+			jo_string s;
+			s = '(';
+			if(t_list.ptr) for(list_t::iterator it(t_list); it;) {
+				s += get_node(*it)->as_string(3);
+				++it;
+				if(it) {
+					s += " ";
 				}
-				s += ')';
-				return s;
 			}
-		case NODE_FUTURE:
-			return get_node(deref())->as_string(pretty);
-		case NODE_POINTER: {
-			uintptr_t number = (uintptr_t)t_pointer;
-			return std::string("pointer (" + std::to_string(number) + ")").c_str();
+			s += ')';
+			return s;
 		}
-#ifndef NO_DYLIB
- 		// FIXME
-		case NODE_DYLIB: {
-			return "dylib";
+	case NODE_VECTOR:
+		{
+			jo_string s;
+			s = '[';
+			if(as_vector().ptr) for(auto it = as_vector()->begin(); it;) {
+				s += get_node(*it)->as_string(3);
+				++it;
+				if(it) {
+					s += " ";
+				}
+			}
+			s += ']';
+			return s;
 		}
-		case NODE_DYLIB_FUNC: {
-			return "dylib-funciton";
+	case NODE_MATRIX:
+		{
+			matrix_ptr_t M = as_matrix();
+			jo_string s;
+			s = va("(matrix %d %d [", M->width, M->height);
+			for(int j = 0; j < M->height; ++j) {
+				for(int i = 0; i < M->width; ++i) {
+					s += get_node(M->get(i,j))->as_string(3);
+					if(i < M->width - 1) s += " ";
+				}
+				if(j < M->height - 1) s += ", ";
+			}
+			s += "])";
+			return s;
 		}
-#endif // NO_DYLIB
+	case NODE_HASH_MAP:
+		{
+			jo_string s;
+			s = '{';
+			if(as_hash_map().ptr) for(auto it = as_hash_map()->begin(); it;) {
+				s += get_node(it->first)->as_string(3);
+				s += " ";
+				s += get_node(it->second)->as_string(3);
+				++it;
+				if(it) {
+					s += ", ";
+				}
+			}
+			s += '}';
+			return s;
 		}
+	case NODE_RECORD:
+		{
+			jo_string s;
+			hash_map_ptr_t map = as_hash_map();
 
+			// Try to get the record type name
+			jo_string record_name = "Record";
+			auto type_it = map->find(new_node_keyword("type"), node_eq);
+			if (type_it.third) {
+				record_name = get_node(type_it.second)->t_string;
+			}
 
-		if(pretty >= 1 && type == NODE_KEYWORD) return ":" + t_string;
-		if(pretty >= 3 && type == NODE_STRING) return "\"" + t_string + "\"";
-		return t_string;
-	}
+			s = "#" + record_name + "{";
 
-	node_idx_t deref() const {
-		if(type == NODE_FUTURE) {
-			node_idx_t ret = t_atom.load();
+			// Print the fields
 			int count = 0;
-			while(ret <= TX_HOLD_NODE || ret == INV_NODE) {
-				jo_yield_backoff(&count);
-				ret = t_atom.load();
+			for(auto it = map->begin(); it;) {
+				// Skip printing the type field if we already used it
+				if (it->first && get_node_type(it->first) == NODE_KEYWORD &&
+					get_node(it->first)->t_string == "type") {
+					++it;
+					continue;
+				}
+
+				if (count++ > 0) {
+					s += ", ";
+				}
+
+				// Always print field names with colon prefix for consistency in records
+				if (get_node_type(it->first) == NODE_KEYWORD ||
+					get_node_type(it->first) == NODE_SYMBOL) {
+					s += ":" + get_node(it->first)->t_string;
+				} else {
+					s += get_node(it->first)->as_string(3);
+				}
+				s += " ";
+				s += get_node(it->second)->as_string(3);
+				++it;
 			}
-			return ret;
+
+			s += '}';
+			return s;
 		}
-		return NIL_NODE;
-	}
-
-	const char *type_name() const {
-		switch(type) {
-		case NODE_NIL:	   return "nil";
-		case NODE_BOOL:    return "bool";
-		case NODE_INT:     return "int";
-		case NODE_FLOAT:   return "float";
-		case NODE_STRING:  return "string";
-		case NODE_LIST:    return "list";
-		case NODE_LAZY_LIST: return "lazy-list";
-		case NODE_VECTOR:  return "vector";
-		case NODE_MATRIX:  return "matrix";
-		case NODE_HASH_SET: return "set";
-		case NODE_HASH_MAP:     return "map";
-		case NODE_FUNC:	   return "function";
-		case NODE_NATIVE_FUNC: return "native_function";
-		case NODE_VAR:	   return "var";
-		case NODE_SYMBOL:  return "symbol";
-		case NODE_KEYWORD: return "keyword";
-		case NODE_ATOM:	   return "atom";
-		case NODE_DELAY:   return "delay";
-		case NODE_FILE:	   return "file";
-		case NODE_DIR:     return "dir";
-		case NODE_POINTER:     return "pointer";
-		case NODE_FUTURE:  return "future";
-		case NODE_PROMISE: return "promise";
-		case NODE_RECORD:  return "record";
+	case NODE_HASH_SET:
+		{
+			jo_string s;
+			s = "#{";
+			if(as_hash_set().ptr) for(auto it = as_hash_set()->begin(); it;) {
+				s += get_node(it->first)->as_string(3);
+				++it;
+				if(it) {
+					s += " ";
+				}
+			}
+			s += '}';
+			return s;
 		}
-		return "unknown";
+	case NODE_LAZY_LIST:
+		{
+			int left = 2048;
+			jo_string s;
+			s = '(';
+			for(lazy_list_iterator_t lit(this); !lit.done() && left; --left) {
+				s += get_node(eval_node(lit.env, lit.val))->as_string(3);
+				lit.next();
+				if(!lit.done()) {
+					s += " ";
+				}
+			}
+			s += ')';
+			return s;
+		}
+	case NODE_FUTURE:
+		return get_node(deref())->as_string(pretty);
+	case NODE_POINTER: {
+		uintptr_t number = (uintptr_t)t_pointer;
+		return std::string("pointer (" + std::to_string(number) + ")").c_str();
+	}
+#ifndef NO_DYLIB
+	// FIXME
+	case NODE_DYLIB: {
+		return "dylib";
+	}
+	case NODE_DYLIB_FUNC: {
+		return "dylib-funciton";
+	}
+#endif // NO_DYLIB
 	}
 
-	void print() const {
-		printf("%s\n", as_string().c_str());
-	}
-};
-static jo_pinned_vector<node_t> nodes;
-static const int num_free_sectors = 8;
-static jo_mpmcq<node_idx_unsafe_t, NIL_NODE, (1<<20)> free_nodes[num_free_sectors]; // available for allocation...
 
-static inline void node_add_ref(node_idx_unsafe_t idx) {
+	if(pretty >= 1 && type == NODE_KEYWORD) return ":" + t_string;
+	if(pretty >= 3 && type == NODE_STRING) return "\"" + t_string + "\"";
+	return t_string;
+}
+
+node_idx_t node_t::deref() const {
+	if(type == NODE_FUTURE) {
+		node_idx_t ret = t_atom.load();
+		int count = 0;
+		while(ret <= TX_HOLD_NODE || ret == INV_NODE) {
+			jo_yield_backoff(&count);
+			ret = t_atom.load();
+		}
+		return ret;
+	}
+	return NIL_NODE;
+}
+
+const char * node_t::type_name() const {
+	switch(type) {
+	case NODE_NIL:	   return "nil";
+	case NODE_BOOL:    return "bool";
+	case NODE_INT:     return "int";
+	case NODE_FLOAT:   return "float";
+	case NODE_STRING:  return "string";
+	case NODE_LIST:    return "list";
+	case NODE_LAZY_LIST: return "lazy-list";
+	case NODE_VECTOR:  return "vector";
+	case NODE_MATRIX:  return "matrix";
+	case NODE_HASH_SET: return "set";
+	case NODE_HASH_MAP:     return "map";
+	case NODE_FUNC:	   return "function";
+	case NODE_NATIVE_FUNC: return "native_function";
+	case NODE_VAR:	   return "var";
+	case NODE_SYMBOL:  return "symbol";
+	case NODE_KEYWORD: return "keyword";
+	case NODE_ATOM:	   return "atom";
+	case NODE_DELAY:   return "delay";
+	case NODE_FILE:	   return "file";
+	case NODE_DIR:     return "dir";
+	case NODE_POINTER:     return "pointer";
+	case NODE_FUTURE:  return "future";
+	case NODE_PROMISE: return "promise";
+	case NODE_RECORD:  return "record";
+	}
+	return "unknown";
+}
+
+void node_t::print() const {
+	printf("%s\n", as_string().c_str());
+}
+
+static inline void node_add_ref(node_idx_unsafe_t idx) { 
 	if(idx >= START_USER_NODES) {
 		node_t *n = &nodes[idx];
 		int flags = n->flags;
@@ -1061,7 +940,7 @@ static inline void node_add_ref(node_idx_unsafe_t idx) {
 	}
 }
 
-static inline void node_release(node_idx_unsafe_t idx) {
+static inline void node_release(node_idx_unsafe_t idx) { 
 	if(idx >= START_USER_NODES) {
 		node_t *n = &nodes[idx];
 		int flags = n->flags;
@@ -1108,7 +987,7 @@ static inline node_t *get_node(node_idx_unsafe_t idx) {
 	 if(nodes[idx].flags & NODE_FLAG_GARBAGE) {
 		idx = NIL_NODE;
 	 }
-	 return &nodes[idx];
+	 return &nodes[idx]; 
 }
 
 static inline int get_node_type(node_idx_t idx) { return get_node(idx)->type; }
@@ -1121,9 +1000,9 @@ static inline list_ptr_t get_node_list(node_idx_t idx) { return get_node(idx)->a
 static inline vector_ptr_t get_node_vector(node_idx_t idx) { return get_node(idx)->as_vector(); }
 static inline hash_map_ptr_t get_node_map(node_idx_t idx) { return get_node(idx)->as_hash_map(); }
 static inline hash_set_ptr_t get_node_set(node_idx_t idx) { return get_node(idx)->as_hash_set(); }
-static inline long long get_node_int(node_idx_t idx) {
+static inline long long get_node_int(node_idx_t idx) { 
 	if(idx >= INT_0_NODE && idx <= INT_256_NODE) return idx - INT_0_NODE;
-	return get_node(idx)->as_int();
+	return get_node(idx)->as_int(); 
 }
 static inline double get_node_float(node_idx_t idx) { return get_node(idx)->as_float(); }
 static inline const char *get_node_type_string(node_idx_t idx) { return get_node(idx)->type_name(); }
@@ -1133,7 +1012,6 @@ static inline node_idx_t get_node_lazy_fn(node_idx_t idx) { return get_node(idx)
 static inline node_idx_t get_node_lazy_fn(const node_t *n) { return n->t_extra; }
 static inline FILE *get_node_file(node_idx_t idx) { return get_node(idx)->t_file; }
 static inline void *get_node_dir(node_idx_t idx) { return get_node(idx)->t_dir; }
-static inline void *get_node_pointer(node_idx_t idx) { return get_node(idx)->t_pointer; }
 static inline atomic_node_idx_t &get_node_atom(node_idx_t idx) { return get_node(idx)->t_atom; }
 static inline env_ptr_t get_node_env(node_idx_t idx) { return get_node(idx)->t_env; }
 static inline env_ptr_t get_node_env(const node_t *n) { return n->t_env; }
@@ -1170,7 +1048,7 @@ static node_idx_t new_node_lazy_list(env_ptr_t env, node_idx_t lazy_fn, int flag
 	return idx;
 }
 
-static node_idx_t new_node_native_function(native_function_t f, bool is_macro, int flags=0) {
+static node_idx_t new_node_native_function(native_function_t f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_nfunc_raw = f;
@@ -1180,7 +1058,7 @@ static node_idx_t new_node_native_function(native_function_t f, bool is_macro, i
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_native_function(std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags=0) {
+static node_idx_t new_node_native_function(std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_native_function = new native_func_t(f);
@@ -1190,7 +1068,7 @@ static node_idx_t new_node_native_function(std::function<node_idx_t(env_ptr_t,li
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_native_function(const char *name, native_function_t f, bool is_macro, int flags=0) {
+static node_idx_t new_node_native_function(const char *name, native_function_t f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_nfunc_raw = f;
@@ -1201,7 +1079,7 @@ static node_idx_t new_node_native_function(const char *name, native_function_t f
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_native_function(const char *name, std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags=0) {
+static node_idx_t new_node_native_function(const char *name, std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_native_function = new native_func_t(f);
@@ -1227,7 +1105,7 @@ static node_idx_t new_node_int(long long i, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_float(double f, int flags = 0) {
+static node_idx_t new_node_float(double f, int flags) {
 	node_t n;
 	n.type = NODE_FLOAT;
 	n.t_float = f;
@@ -1276,7 +1154,7 @@ static node_idx_t new_node_var(const jo_string &name, node_idx_t value, int flag
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_file(FILE *fp, int flags = 0) {
+static node_idx_t new_node_file(FILE *fp, int flags) {
 	node_t n;
 	n.type = NODE_FILE;
 	n.t_file = fp;
@@ -1284,7 +1162,7 @@ static node_idx_t new_node_file(FILE *fp, int flags = 0) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_dir(void *dp, int flags = 0) {
+static node_idx_t new_node_dir(void *dp, int flags) {
 	node_t n;
 	n.type = NODE_DIR;
 	n.t_dir = dp;
@@ -1292,7 +1170,7 @@ static node_idx_t new_node_dir(void *dp, int flags = 0) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_pointer(void *p, int flags = 0) {
+static node_idx_t new_node_pointer(void *p, int flags) {
 	node_t n;
 	n.type = NODE_POINTER;
 	n.t_dir = p;
@@ -1300,7 +1178,7 @@ static node_idx_t new_node_pointer(void *p, int flags = 0) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_atom(node_idx_t atom, int flags = 0) {
+static node_idx_t new_node_atom(node_idx_t atom, int flags) {
 	node_t n;
 	n.type = NODE_ATOM;
 	n.t_atom = atom;
@@ -1308,52 +1186,26 @@ static node_idx_t new_node_atom(node_idx_t atom, int flags = 0) {
 	return new_node(std::move(n));
 }
 
-static int is_whitespace(int c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
-static int is_num(int c) { return (c >= '0' && c <= '9'); }
-static int is_alnum(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-static int is_separator(int c) { return c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == ','; }
-
-enum jo_token_type_t {
-	TOK_EOF=0,
-	TOK_STRING,
-	TOK_SYMBOL,
-	TOK_KEYWORD,
-	TOK_SEPARATOR,
-};
-
-struct jo_token_t {
-	jo_token_type_t type;
-	jo_string str;
-	int line;
-};
-
-struct parse_state_t {
-	FILE *fp = 0;
-	const char *buf = 0;
-	const char *buf_end = 0;
-	char unget_buf[32];
-	int unget_cnt = 0;
-	int line_num = 1;
-	int getc() {
-		int c;
-		if(unget_cnt) c = unget_buf[--unget_cnt];
-		else if(fp) c = fgetc(fp);
-		else if(buf && buf < buf_end) c = *buf++;
-		else c = EOF;
-		if(c == '\n') {
-			line_num++;
-		}
-		return c;
+int parse_state_t::getc() {
+	int c;
+	if(unget_cnt) c = unget_buf[--unget_cnt];
+	else if(fp) c = fgetc(fp);
+	else if(buf && buf < buf_end) c = *buf++;
+	else c = EOF;
+	if(c == '\n') {
+		line_num++;
 	}
-	void ungetc(int c) {
-		if(c == EOF) return;
-		if(c == '\n') {
-			line_num--;
-		};
-		assert(unget_cnt < sizeof(unget_buf));
-		unget_buf[unget_cnt++] = (char)c;
-	}
-};
+	return c;
+}
+void parse_state_t::ungetc(int c) {
+	if(c == EOF) return;
+	if(c == '\n') {
+		line_num--;
+	};
+	assert(unget_cnt < sizeof(unget_buf));
+	unget_buf[unget_cnt++] = (char)c;
+}
+
 
 static jo_token_t get_token(parse_state_t *state) {
 	// skip leading whitepsace and comma
