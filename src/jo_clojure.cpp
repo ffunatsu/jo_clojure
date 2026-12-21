@@ -2310,121 +2310,111 @@ void print_node_type(node_idx_t i) {
 }
 
 
-// Generic iterator...
-struct seq_iterator_t {
-	int type;
-	node_idx_t val;
-	bool is_done;
-	list_t::iterator it;
-	vector_t::iterator vit;
-	hash_map_t::iterator mit;
-	hash_set_t::iterator hsit;
-	lazy_list_iterator_t lit;
 
-	seq_iterator_t(node_idx_t node_idx) : type(), val(NIL_NODE), is_done(), it(), vit(), mit(), lit(node_idx) {
-		type = get_node_type(node_idx);
-		val = INV_NODE;
-		if(type == NODE_LIST) {
-			it = list_t::iterator(get_node(node_idx)->t_list);
-			if(!done()) {
-				val = *it;
-			}
-		} else if(type == NODE_VECTOR) {
-			vit = get_node(node_idx)->as_vector()->begin();
-			if(!done()) {
-				val = *vit;
-			}
-		} else if(type == NODE_HASH_MAP || type == NODE_RECORD) {
-			mit = get_node(node_idx)->as_hash_map()->begin();
-			if(!done()) {
-				val = mit->second;
-			}
-		} else if(type == NODE_HASH_SET) {
-			hsit = get_node(node_idx)->as_hash_set()->begin();
-			if(!done()) {
-				val = hsit->first;
-			}
-		} else if(type == NODE_LAZY_LIST) {
-			val = lit.val;
-		} else {
-			//warnf("seq_iterator_t: invalid type %d\n", type);
+seq_iterator_t::seq_iterator_t(node_idx_t node_idx) : type(), val(NIL_NODE), is_done(), it(), vit(), mit(), lit(node_idx) {
+	type = get_node_type(node_idx);
+	val = INV_NODE;
+	if(type == NODE_LIST) {
+		it = list_t::iterator(get_node(node_idx)->t_list);
+		if(!done()) {
+			val = *it;
 		}
+	} else if(type == NODE_VECTOR) {
+		vit = get_node(node_idx)->as_vector()->begin();
+		if(!done()) {
+			val = *vit;
+		}
+	} else if(type == NODE_HASH_MAP || type == NODE_RECORD) {
+		mit = get_node(node_idx)->as_hash_map()->begin();
+		if(!done()) {
+			val = mit->second;
+		}
+	} else if(type == NODE_HASH_SET) {
+		hsit = get_node(node_idx)->as_hash_set()->begin();
+		if(!done()) {
+			val = hsit->first;
+		}
+	} else if(type == NODE_LAZY_LIST) {
+		val = lit.val;
+	} else {
+		//warnf("seq_iterator_t: invalid type %d\n", type);
 	}
+}
 
-	// copy
-	seq_iterator_t(const seq_iterator_t &other) : type(other.type), val(other.val), is_done(other.is_done), it(other.it), vit(other.vit), mit(other.mit), lit(other.lit) {
-	}
+// copy
+seq_iterator_t::seq_iterator_t(const seq_iterator_t &other) : type(other.type), val(other.val), is_done(other.is_done), it(other.it), vit(other.vit), mit(other.mit), lit(other.lit) {
+}
 
-	bool done() const {
-		if(type == NODE_LIST) {
-			return !it;
-		} else if(type == NODE_VECTOR) {
-			return !vit;
-		} else if(type == NODE_HASH_MAP || type == NODE_RECORD) {
-			return !mit;
-		} else if(type == NODE_HASH_SET) {
-			return !hsit;
-		} else if(type == NODE_LAZY_LIST) {
-			return lit.done();
-		}
-		return true;
+bool seq_iterator_t::done() const {
+	if(type == NODE_LIST) {
+		return !it;
+	} else if(type == NODE_VECTOR) {
+		return !vit;
+	} else if(type == NODE_HASH_MAP || type == NODE_RECORD) {
+		return !mit;
+	} else if(type == NODE_HASH_SET) {
+		return !hsit;
+	} else if(type == NODE_LAZY_LIST) {
+		return lit.done();
 	}
+	return true;
+}
 
-	node_idx_t next() {
-		if(done()) {
-			return INV_NODE;
-		}
-		if(type == NODE_LIST) {
-			*it++;
-			val = it ? *it : INV_NODE;
-		} else if(type == NODE_VECTOR) {
-			*vit++;
-			val = vit ? *vit : INV_NODE;
-		} else if(type == NODE_HASH_MAP || type == NODE_RECORD) {
-			mit++;
-			val = mit ? mit->second : INV_NODE;
-		} else if(type == NODE_HASH_SET) {
-			hsit++;
-			val = hsit ? hsit->first : INV_NODE;
-		} else if(type == NODE_LAZY_LIST) {
-			lit.next();
-			val = lit ? lit.val : INV_NODE;
-		}
-		return val;
+node_idx_t seq_iterator_t::next() {
+	if(done()) {
+		return INV_NODE;
 	}
+	if(type == NODE_LIST) {
+		*it++;
+		val = it ? *it : INV_NODE;
+	} else if(type == NODE_VECTOR) {
+		*vit++;
+		val = vit ? *vit : INV_NODE;
+	} else if(type == NODE_HASH_MAP || type == NODE_RECORD) {
+		mit++;
+		val = mit ? mit->second : INV_NODE;
+	} else if(type == NODE_HASH_SET) {
+		hsit++;
+		val = hsit ? hsit->first : INV_NODE;
+	} else if(type == NODE_LAZY_LIST) {
+		lit.next();
+		val = lit ? lit.val : INV_NODE;
+	}
+	return val;
+}
 
-	node_idx_t nth(long long n) {
-		if(type == NODE_LAZY_LIST) {
-			lit.nth(n);
-			return lit.val;
-		}
-		while(n-- > 0 && !done()) {
-			next();
-		}
-		return val;
+node_idx_t seq_iterator_t::nth(long long n) {
+	if(type == NODE_LAZY_LIST) {
+		lit.nth(n);
+		return lit.val;
 	}
+	while(n-- > 0 && !done()) {
+		next();
+	}
+	return val;
+}
 
-	operator bool() const {
-		return !done();
-	}
+seq_iterator_t::operator bool() const {
+	return !done();
+}
 
-	list_ptr_t all() {
-		list_ptr_t res = new_list();
-		for(;!done();next()) {
-			res->push_back_inplace(val);
-		}
-		if(val != INV_NODE) {
-			res->push_back_inplace(val);
-		}
-		return res;
+list_ptr_t seq_iterator_t::all() {
+	list_ptr_t res = new_list();
+	for(;!done();next()) {
+		res->push_back_inplace(val);
 	}
+	if(val != INV_NODE) {
+		res->push_back_inplace(val);
+	}
+	return res;
+}
 
-	void prefetch(long long n) {
-		if(type == NODE_LAZY_LIST) {
-			lit.prefetch(n);
-		}
+void seq_iterator_t::prefetch(long long n) {
+	if(type == NODE_LAZY_LIST) {
+		lit.prefetch(n);
 	}
-};
+}
+
 
 template<typename F>
 static inline bool seq_iterate(node_idx_t seq, F f) {

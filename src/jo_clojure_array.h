@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_clojure.h"
+
 typedef jo_persistent_vector<unsigned char> array_data_t;
 template<> array_data_t::vector_node_alloc_t array_data_t::alloc_node = array_data_t::vector_node_alloc_t();
 template<> array_data_t::vector_alloc_t array_data_t::alloc = array_data_t::vector_alloc_t();
