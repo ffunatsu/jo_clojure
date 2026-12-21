@@ -479,3 +479,9 @@ struct seq_iterator_t {
 	list_ptr_t all();
 	void prefetch(long long n);
 };
+
+template<typename F>
+bool seq_iterate(node_idx_t seq, F f);
+bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i);
+bool node_eq(node_idx_t n1i, node_idx_t n2i);
+bool node_neq(node_idx_t n1i, node_idx_t n2i);

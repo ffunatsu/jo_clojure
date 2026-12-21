@@ -2417,7 +2417,7 @@ void seq_iterator_t::prefetch(long long n) {
 
 
 template<typename F>
-static inline bool seq_iterate(node_idx_t seq, F f) {
+bool seq_iterate(node_idx_t seq, F f) {
 	node_t *n = get_node(seq);
 	if(n->type == NODE_LIST) {
 		for(list_t::iterator i(n->t_list); i; i++) {
@@ -2455,13 +2455,13 @@ static inline bool seq_iterate(node_idx_t seq, F f) {
 	return false;
 }
 
-static bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i) {
+bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i) {
 	node_t *n1 = get_node(n1i);
 	node_t *n2 = get_node(n2i);
 	return n1->t_string == n2->t_string;
 }
 
-static bool node_eq(node_idx_t n1i, node_idx_t n2i) {
+bool node_eq(node_idx_t n1i, node_idx_t n2i) {
 	if(n1i == INV_NODE || n2i == INV_NODE) return false;
 	if(n1i == n2i) return true;
 
@@ -2546,7 +2546,7 @@ static bool node_eq(node_idx_t n1i, node_idx_t n2i) {
 	return false;
 }
 
-static bool node_neq(node_idx_t n1i, node_idx_t n2i) {
+bool node_neq(node_idx_t n1i, node_idx_t n2i) {
 	return !node_eq(n1i, n2i);
 }
 
