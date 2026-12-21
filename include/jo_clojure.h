@@ -444,3 +444,32 @@ struct parse_state_t {
 	int getc();
 	void ungetc(int c);
 };
+
+// Generic iterator...
+struct seq_iterator_t {
+	int type;
+	node_idx_t val;
+	bool is_done;
+	list_t::iterator it;
+	vector_t::iterator vit;
+	hash_map_t::iterator mit;
+	hash_set_t::iterator hsit;
+	lazy_list_iterator_t lit;
+
+	seq_iterator_t(node_idx_t node_idx);
+	// copy
+	seq_iterator_t(const seq_iterator_t &other);
+
+	bool done() const;
+	node_idx_t next();
+	node_idx_t nth(long long n);
+	operator bool() const;
+	list_ptr_t all();
+	void prefetch(long long n);
+};
+
+template<typename F>
+bool seq_iterate(node_idx_t seq, F f);
+bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i);
+bool node_eq(node_idx_t n1i, node_idx_t n2i);
+bool node_neq(node_idx_t n1i, node_idx_t n2i);
