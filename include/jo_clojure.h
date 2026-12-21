@@ -395,40 +395,28 @@ struct node_t {
 	// first, more?
 	typedef jo_pair<node_idx_t, bool> seq_first_t;
 	seq_first_t seq_first() const;
-
 	// second
 	typedef jo_pair<node_idx_t, bool> seq_second_t;
 	seq_second_t seq_second() const;
-
 	typedef jo_pair<node_idx_t, bool> seq_rest_t;
 	seq_rest_t seq_rest() const;
-
 	// first, rest, more?
 	typedef jo_tuple<node_idx_t, node_idx_t, bool> seq_first_rest_t;
 	seq_first_rest_t seq_first_rest() const;
-
 	bool seq_empty() const;
-
 	typedef jo_pair<node_idx_t, bool> seq_take_t;
 	seq_take_t seq_take(size_t n) const;
-
 	node_idx_t seq_drop(size_t n) const;
-
 	size_t seq_size() const;
-
 	void seq_push_back(node_idx_t x);
+
 	bool as_bool() const;
-
 	long long as_int() const;
-
 	double as_float() const;
-
 	jo_string as_string(int pretty = 0) const;
 
 	node_idx_t deref() const;
-
 	const char *type_name() const;
-
 	void print() const;
 };
 
