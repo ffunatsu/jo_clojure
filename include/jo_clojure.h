@@ -1,6 +1,7 @@
 #pragma once
 
 #include "jo_clojure_persistent.h"
+#include <functional>
 
 #include <cstdio>
 
@@ -131,6 +132,18 @@ enum {
 	NODE_FLAG_CHAR		   = 1<<9, // char
 	NODE_FLAG_VARARGS      = 1<<10, // function has varargs
 };
+
+// Begin Variables ==============
+
+extern const unsigned int processor_count;
+extern std::atomic<size_t> atom_retries;
+extern std::atomic<size_t> stm_retries;
+
+// get current thread id
+extern std::atomic<size_t> thread_uid;
+extern thread_local size_t thread_id;
+
+// End Variables ================
 
 struct node_t;
 struct lazy_list_iterator_t;
@@ -510,3 +523,24 @@ static inline bool seq_iterate(node_idx_t seq, F f){
 bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i);
 bool node_eq(node_idx_t n1i, node_idx_t n2i);
 bool node_neq(node_idx_t n1i, node_idx_t n2i);
+
+node_idx_t native_do(env_ptr_t env, list_ptr_t args);
+
+// (doall coll)
+// (doall n coll)
+// When lazy sequences are produced via functions that have side
+// effects, any effects other than those needed to produce the first
+// element in the seq do not occur until the seq is consumed. doall can
+// be used to force any effects. Walks through the successive nexts of
+// the seq, retains the head and returns it, thus causing the entire
+// seq to reside in memory at one time.
+node_idx_t native_doall(env_ptr_t env, list_ptr_t args);
+// (doall-vec coll)
+// (doall-vec n coll)
+// When lazy sequences are produced via functions that have side
+// effects, any effects other than those needed to produce the first
+// element in the seq do not occur until the seq is consumed. doall can
+// be used to force any effects. Walks through the successive nexts of
+// the seq, retains the head and returns it, thus causing the entire
+// seq to reside in memory at one time.
+node_idx_t native_doall_vec(env_ptr_t env, list_ptr_t args);

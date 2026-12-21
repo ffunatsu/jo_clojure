@@ -20,6 +20,10 @@
 #define tmProfileThread sizeof
 #endif
 
+static const unsigned int processor_count = std::thread::hardware_concurrency();
+static std::atomic<size_t> atom_retries(0);
+static std::atomic<size_t> stm_retries(0);
+
 // get current thread id
 static std::atomic<size_t> thread_uid(0);
 static thread_local size_t thread_id = thread_uid.fetch_add(1, std::memory_order_relaxed);
@@ -33,11 +37,6 @@ static thread_local size_t thread_id = thread_uid.fetch_add(1, std::memory_order
 
 // should be first static in entire program to get actual program start.
 static double time_program_start = jo_time();
-
-static std::atomic<size_t> atom_retries(0);
-static std::atomic<size_t> stm_retries(0);
-
-static const auto processor_count = std::thread::hardware_concurrency();
 
 static jo_pinned_vector<node_t> nodes;
 static const int num_free_sectors = 8;
@@ -2993,7 +2992,7 @@ static node_idx_t native_printf(env_ptr_t env, list_ptr_t args) {
     return NIL_NODE;
 }
 
-static node_idx_t native_do(env_ptr_t env, list_ptr_t args) {
+node_idx_t native_do(env_ptr_t env, list_ptr_t args) {
 	return eval_node_list(env, args);
 }
 
@@ -3005,7 +3004,7 @@ static node_idx_t native_do(env_ptr_t env, list_ptr_t args) {
 // be used to force any effects. Walks through the successive nexts of
 // the seq, retains the head and returns it, thus causing the entire
 // seq to reside in memory at one time.
-static node_idx_t native_doall(env_ptr_t env, list_ptr_t args) {
+node_idx_t native_doall(env_ptr_t env, list_ptr_t args) {
 	list_t::iterator i(args);
 
 	if(args->size() == 1) {
@@ -3047,7 +3046,7 @@ static node_idx_t native_doall(env_ptr_t env, list_ptr_t args) {
 // be used to force any effects. Walks through the successive nexts of
 // the seq, retains the head and returns it, thus causing the entire
 // seq to reside in memory at one time.
-static node_idx_t native_doall_vec(env_ptr_t env, list_ptr_t args) {
+node_idx_t native_doall_vec(env_ptr_t env, list_ptr_t args) {
 	list_t::iterator i(args);
 
 	if(args->size() == 1) {

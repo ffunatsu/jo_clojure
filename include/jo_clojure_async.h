@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_clojure.h"
+
 // simple wrapper so we can blop it into the t_object generic container
 struct jo_clojure_agent_t : jo_object {
 	node_idx_t state = K_DEFAULT_NODE;
