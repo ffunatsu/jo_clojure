@@ -544,3 +544,5 @@ node_idx_t native_doall(env_ptr_t env, list_ptr_t args);
 // the seq, retains the head and returns it, thus causing the entire
 // seq to reside in memory at one time.
 node_idx_t native_doall_vec(env_ptr_t env, list_ptr_t args);
+
+node_idx_t native_fn(env_ptr_t env, list_ptr_t args);

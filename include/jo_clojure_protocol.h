@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_clojure.h"
+
 // Implement protocol functionality for Clojure-like protocols
 
 // Protocol implementation will be based on hash maps stored in regular nodes

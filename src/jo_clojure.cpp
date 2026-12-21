@@ -3408,7 +3408,7 @@ static node_idx_t native_fn_macro(env_ptr_t env, list_ptr_t args, bool macro) {
 	return NIL_NODE;
 }
 
-static node_idx_t native_fn(env_ptr_t env, list_ptr_t args) { return native_fn_macro(env, args, false); }
+node_idx_t native_fn(env_ptr_t env, list_ptr_t args) { return native_fn_macro(env, args, false); }
 static node_idx_t native_macro(env_ptr_t env, list_ptr_t args) { return native_fn_macro(env, args, true); }
 
 // (defn name doc-string? attr-map? [params*] prepost-map? body)
