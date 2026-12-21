@@ -1,5 +1,7 @@
 #pragma once
 
+#include "jo_clojure.h"
+
 // Functions for working with Clojure struct data types
 
 // native_defstruct, native_struct, native_struct_map, native_accessor
