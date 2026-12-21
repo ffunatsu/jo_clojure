@@ -1,6 +1,7 @@
 #pragma once
 
 #include "httplib.h"
+#include "jo_clojure.h"
 
 static jo_string http_url_server(jo_string url) {
     int pos = url.find("://");

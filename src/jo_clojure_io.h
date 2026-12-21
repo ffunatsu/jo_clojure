@@ -1,6 +1,7 @@
 #pragma once
 
 #include "jo_stdcpp.h"
+#include "jo_clojure.h"
 
 // for popen and pclose
 #ifdef _WIN32

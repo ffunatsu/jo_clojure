@@ -469,7 +469,44 @@ struct seq_iterator_t {
 };
 
 template<typename F>
-bool seq_iterate(node_idx_t seq, F f);
+static inline bool seq_iterate(node_idx_t seq, F f){
+	node_t *n = get_node(seq);
+	if(n->type == NODE_LIST) {
+		for(list_t::iterator i(n->t_list); i; i++) {
+			if(!f(*i)) break;
+		}
+		return true;
+	} else if(n->type == NODE_VECTOR) {
+		for(vector_t::iterator i = n->as_vector()->begin(); i; i++) {
+			if(!f(*i)) break;
+		}
+		return true;
+	} else if(n->type == NODE_HASH_MAP || n->type == NODE_RECORD) {
+		for(hash_map_t::iterator i = n->as_hash_map()->begin(); i; i++) {
+			if(!f(new_node_vector(vector_va(i->first, i->second)))) break;
+		}
+		return true;
+	} else if(n->type == NODE_HASH_SET) {
+		for(hash_set_t::iterator i = n->as_hash_set()->begin(); i; i++) {
+			if(!f(i->first)) break;
+		}
+		return true;
+	} else if(n->type == NODE_LAZY_LIST) {
+		lazy_list_iterator_t lit(seq);
+		for(;!lit.done();lit.next()) {
+			if(!f(lit.val)) break;
+		}
+		return true;
+	} else if(n->type == NODE_STRING) {
+		auto it = n->t_string.c_str();
+		for(;*it;it++) {
+			if(!f(new_node_int(*it, NODE_FLAG_CHAR))) break;
+		}
+		return true;
+	}
+	return false;
+}
+
 bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i);
 bool node_eq(node_idx_t n1i, node_idx_t n2i);
 bool node_neq(node_idx_t n1i, node_idx_t n2i);

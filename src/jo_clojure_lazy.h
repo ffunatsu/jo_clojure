@@ -1,5 +1,8 @@
 #pragma once
 
+#include "jo_clojure.h"
+#include <cassert>
+
 // TODO: redo all this stuff using native lambda functions.
 
 // (range)
