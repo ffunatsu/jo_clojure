@@ -43,13 +43,13 @@ static jo_pinned_vector<node_t> nodes;
 static const int num_free_sectors = 8;
 static jo_mpmcq<node_idx_unsafe_t, NIL_NODE, (1<<20)> free_nodes[num_free_sectors]; // available for allocation...
 
-static transaction_ptr_t new_transaction() { return transaction_ptr_t(transaction_alloc.emplace()); }
-static env_ptr_t new_env(env_ptr_t parent) { return env_ptr_t(env_alloc.emplace(parent)); }
+transaction_ptr_t new_transaction() { return transaction_ptr_t(transaction_alloc.emplace()); }
+env_ptr_t new_env(env_ptr_t parent) { return env_ptr_t(env_alloc.emplace(parent)); }
 
-static int is_whitespace(int c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
-static int is_num(int c) { return (c >= '0' && c <= '9'); }
-static int is_alnum(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-static int is_separator(int c) { return c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == ','; }
+int is_whitespace(int c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+int is_num(int c) { return (c >= '0' && c <= '9'); }
+int is_alnum(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+int is_separator(int c) { return c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == ','; }
 
 transaction_t::tx_t::tx_t() : old_val(INV_NODE), new_val(INV_NODE) {}
 transaction_t::tx_t::tx_t(node_idx_t o, node_idx_t n) : old_val(o), new_val(n) {}
@@ -965,7 +965,7 @@ static inline void node_release(node_idx_unsafe_t idx) {
 }
 
 // TODO: Should prefer to allocate nodes next to existing nodes which will be linked (for cache coherence)
-static inline node_idx_t new_node(node_t &&n) {
+node_idx_t new_node(node_t &&n) {
 	// TODO: need try-pop really...
 	//int sector = thread_id & (num_free_sectors-1);
 	int sector = jo_pcg32(&jo_rnd_state) & (num_free_sectors-1);
@@ -982,7 +982,7 @@ static inline node_idx_t new_node(node_t &&n) {
 	return nodes.push_back(std::move(n));
 }
 
-static inline node_t *get_node(node_idx_unsafe_t idx) {
+node_t *get_node(node_idx_unsafe_t idx) {
 	 //assert(!(nodes[idx].flags & NODE_FLAG_GARBAGE));
 	 if(nodes[idx].flags & NODE_FLAG_GARBAGE) {
 		idx = NIL_NODE;
@@ -990,65 +990,65 @@ static inline node_t *get_node(node_idx_unsafe_t idx) {
 	 return &nodes[idx]; 
 }
 
-static inline int get_node_type(node_idx_t idx) { return get_node(idx)->type; }
-static inline int get_node_type(const node_t *n) { return n->type; }
-static inline int get_node_flags(node_idx_t idx) { return get_node(idx)->flags; }
-static inline jo_string get_node_string(node_idx_t idx) { return get_node(idx)->as_string(); }
-static inline node_idx_t get_node_var(node_idx_t idx) { return get_node(idx)->t_extra; }
-static inline bool get_node_bool(node_idx_t idx) { return get_node(idx)->as_bool(); }
-static inline list_ptr_t get_node_list(node_idx_t idx) { return get_node(idx)->as_list(); }
-static inline vector_ptr_t get_node_vector(node_idx_t idx) { return get_node(idx)->as_vector(); }
-static inline hash_map_ptr_t get_node_map(node_idx_t idx) { return get_node(idx)->as_hash_map(); }
-static inline hash_set_ptr_t get_node_set(node_idx_t idx) { return get_node(idx)->as_hash_set(); }
-static inline long long get_node_int(node_idx_t idx) { 
+int get_node_type(node_idx_t idx) { return get_node(idx)->type; }
+int get_node_type(const node_t *n) { return n->type; }
+int get_node_flags(node_idx_t idx) { return get_node(idx)->flags; }
+jo_string get_node_string(node_idx_t idx) { return get_node(idx)->as_string(); }
+node_idx_t get_node_var(node_idx_t idx) { return get_node(idx)->t_extra; }
+bool get_node_bool(node_idx_t idx) { return get_node(idx)->as_bool(); }
+list_ptr_t get_node_list(node_idx_t idx) { return get_node(idx)->as_list(); }
+vector_ptr_t get_node_vector(node_idx_t idx) { return get_node(idx)->as_vector(); }
+hash_map_ptr_t get_node_map(node_idx_t idx) { return get_node(idx)->as_hash_map(); }
+hash_set_ptr_t get_node_set(node_idx_t idx) { return get_node(idx)->as_hash_set(); }
+long long get_node_int(node_idx_t idx) { 
 	if(idx >= INT_0_NODE && idx <= INT_256_NODE) return idx - INT_0_NODE;
 	return get_node(idx)->as_int(); 
 }
-static inline double get_node_float(node_idx_t idx) { return get_node(idx)->as_float(); }
-static inline const char *get_node_type_string(node_idx_t idx) { return get_node(idx)->type_name(); }
-static inline vector_ptr_t get_node_func_args(node_idx_t idx) { return get_node(idx)->t_func.args; }
-static inline list_ptr_t get_node_func_body(node_idx_t idx) { return get_node(idx)->t_func.body; }
-static inline node_idx_t get_node_lazy_fn(node_idx_t idx) { return get_node(idx)->t_extra; }
-static inline node_idx_t get_node_lazy_fn(const node_t *n) { return n->t_extra; }
-static inline FILE *get_node_file(node_idx_t idx) { return get_node(idx)->t_file; }
-static inline void *get_node_dir(node_idx_t idx) { return get_node(idx)->t_dir; }
-static inline atomic_node_idx_t &get_node_atom(node_idx_t idx) { return get_node(idx)->t_atom; }
-static inline env_ptr_t get_node_env(node_idx_t idx) { return get_node(idx)->t_env; }
-static inline env_ptr_t get_node_env(const node_t *n) { return n->t_env; }
+double get_node_float(node_idx_t idx) { return get_node(idx)->as_float(); }
+const char *get_node_type_string(node_idx_t idx) { return get_node(idx)->type_name(); }
+vector_ptr_t get_node_func_args(node_idx_t idx) { return get_node(idx)->t_func.args; }
+list_ptr_t get_node_func_body(node_idx_t idx) { return get_node(idx)->t_func.body; }
+node_idx_t get_node_lazy_fn(node_idx_t idx) { return get_node(idx)->t_extra; }
+node_idx_t get_node_lazy_fn(const node_t *n) { return n->t_extra; }
+FILE *get_node_file(node_idx_t idx) { return get_node(idx)->t_file; }
+void *get_node_dir(node_idx_t idx) { return get_node(idx)->t_dir; }
+atomic_node_idx_t &get_node_atom(node_idx_t idx) { return get_node(idx)->t_atom; }
+env_ptr_t get_node_env(node_idx_t idx) { return get_node(idx)->t_env; }
+env_ptr_t get_node_env(const node_t *n) { return n->t_env; }
 
-static node_idx_t new_node(int type, int flags) {
+node_idx_t new_node(int type, int flags) {
 	node_t n;
 	n.type = type;
 	n.flags = flags;
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_list(list_ptr_t nodes, int flags) {
+node_idx_t new_node_list(list_ptr_t nodes, int flags) {
 	node_idx_t idx = new_node(NODE_LIST, flags);
 	get_node(idx)->t_list = nodes;
 	return idx;
 }
 
-static node_idx_t new_node_object(int type, object_ptr_t object, int flags) {
+node_idx_t new_node_object(int type, object_ptr_t object, int flags) {
 	node_idx_t idx = new_node(type, flags);
 	get_node(idx)->t_object = object;
 	return idx;
 }
 
-static node_idx_t new_node_hash_map(hash_map_ptr_t nodes, int flags) { return new_node_object(NODE_HASH_MAP, nodes.cast<jo_object>(), flags); }
-static node_idx_t new_node_hash_set(hash_set_ptr_t nodes, int flags) { return new_node_object(NODE_HASH_SET, nodes.cast<jo_object>(), flags); }
-static node_idx_t new_node_vector(vector_ptr_t nodes, int flags) { return new_node_object(NODE_VECTOR, nodes.cast<jo_object>(), flags); }
-static node_idx_t new_node_matrix(matrix_ptr_t nodes, int flags) { return new_node_object(NODE_MATRIX, nodes.cast<jo_object>(), flags); }
-static node_idx_t new_node_queue(queue_ptr_t nodes, int flags) { return new_node_object(NODE_QUEUE, nodes.cast<jo_object>(), flags); }
+node_idx_t new_node_hash_map(hash_map_ptr_t nodes, int flags) { return new_node_object(NODE_HASH_MAP, nodes.cast<jo_object>(), flags); }
+node_idx_t new_node_hash_set(hash_set_ptr_t nodes, int flags) { return new_node_object(NODE_HASH_SET, nodes.cast<jo_object>(), flags); }
+node_idx_t new_node_vector(vector_ptr_t nodes, int flags) { return new_node_object(NODE_VECTOR, nodes.cast<jo_object>(), flags); }
+node_idx_t new_node_matrix(matrix_ptr_t nodes, int flags) { return new_node_object(NODE_MATRIX, nodes.cast<jo_object>(), flags); }
+node_idx_t new_node_queue(queue_ptr_t nodes, int flags) { return new_node_object(NODE_QUEUE, nodes.cast<jo_object>(), flags); }
 
-static node_idx_t new_node_lazy_list(env_ptr_t env, node_idx_t lazy_fn, int flags) {
+node_idx_t new_node_lazy_list(env_ptr_t env, node_idx_t lazy_fn, int flags) {
 	node_idx_t idx = new_node(NODE_LAZY_LIST, NODE_FLAG_LAZY | flags);
 	get_node(idx)->t_extra = lazy_fn;
 	get_node(idx)->t_env = env;
 	return idx;
 }
 
-static node_idx_t new_node_native_function(native_function_t f, bool is_macro, int flags) {
+node_idx_t new_node_native_function(native_function_t f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_nfunc_raw = f;
@@ -1058,7 +1058,7 @@ static node_idx_t new_node_native_function(native_function_t f, bool is_macro, i
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_native_function(std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags) {
+node_idx_t new_node_native_function(std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_native_function = new native_func_t(f);
@@ -1068,7 +1068,7 @@ static node_idx_t new_node_native_function(std::function<node_idx_t(env_ptr_t,li
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_native_function(const char *name, native_function_t f, bool is_macro, int flags) {
+node_idx_t new_node_native_function(const char *name, native_function_t f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_nfunc_raw = f;
@@ -1079,7 +1079,7 @@ static node_idx_t new_node_native_function(const char *name, native_function_t f
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_native_function(const char *name, std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags) {
+node_idx_t new_node_native_function(const char *name, std::function<node_idx_t(env_ptr_t,list_ptr_t)> f, bool is_macro, int flags) {
 	node_t n;
 	n.type = NODE_NATIVE_FUNC;
 	n.t_native_function = new native_func_t(f);
@@ -1090,11 +1090,11 @@ static node_idx_t new_node_native_function(const char *name, std::function<node_
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_bool(bool b) {
+node_idx_t new_node_bool(bool b) {
 	return b ? TRUE_NODE : FALSE_NODE;
 }
 
-static node_idx_t new_node_int(long long i, int flags) {
+node_idx_t new_node_int(long long i, int flags) {
 	if(i >= 0 && i <= 256 && flags == 0) {
 		return INT_0_NODE + i;
 	}
@@ -1105,7 +1105,7 @@ static node_idx_t new_node_int(long long i, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_float(double f, int flags) {
+node_idx_t new_node_float(double f, int flags) {
 	node_t n;
 	n.type = NODE_FLOAT;
 	n.t_float = f;
@@ -1113,7 +1113,7 @@ static node_idx_t new_node_float(double f, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_string(const jo_string &s, int flags) {
+node_idx_t new_node_string(const jo_string &s, int flags) {
 	node_t n;
 	n.type = NODE_STRING;
 	n.t_string = s;
@@ -1121,7 +1121,7 @@ static node_idx_t new_node_string(const jo_string &s, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_symbol(const jo_string &s, int flags) {
+node_idx_t new_node_symbol(const jo_string &s, int flags) {
 	node_t n;
 	n.type = NODE_SYMBOL;
 	n.t_string = s;
@@ -1129,7 +1129,7 @@ static node_idx_t new_node_symbol(const jo_string &s, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_exception(const jo_string &s, int flags) {
+node_idx_t new_node_exception(const jo_string &s, int flags) {
 	node_t n;
 	n.type = NODE_EXCEPTION;
 	n.t_string = s;
@@ -1137,7 +1137,7 @@ static node_idx_t new_node_exception(const jo_string &s, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_keyword(const jo_string &s, int flags) {
+node_idx_t new_node_keyword(const jo_string &s, int flags) {
 	node_t n;
 	n.type = NODE_KEYWORD;
 	n.t_string = s;
@@ -1145,7 +1145,7 @@ static node_idx_t new_node_keyword(const jo_string &s, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_var(const jo_string &name, node_idx_t value, int flags) {
+node_idx_t new_node_var(const jo_string &name, node_idx_t value, int flags) {
 	node_t n;
 	n.type = NODE_VAR;
 	n.t_string = name;
@@ -1154,7 +1154,7 @@ static node_idx_t new_node_var(const jo_string &name, node_idx_t value, int flag
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_file(FILE *fp, int flags) {
+node_idx_t new_node_file(FILE *fp, int flags) {
 	node_t n;
 	n.type = NODE_FILE;
 	n.t_file = fp;
@@ -1162,7 +1162,7 @@ static node_idx_t new_node_file(FILE *fp, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_dir(void *dp, int flags) {
+node_idx_t new_node_dir(void *dp, int flags) {
 	node_t n;
 	n.type = NODE_DIR;
 	n.t_dir = dp;
@@ -1170,7 +1170,7 @@ static node_idx_t new_node_dir(void *dp, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_pointer(void *p, int flags) {
+node_idx_t new_node_pointer(void *p, int flags) {
 	node_t n;
 	n.type = NODE_POINTER;
 	n.t_dir = p;
@@ -1178,7 +1178,7 @@ static node_idx_t new_node_pointer(void *p, int flags) {
 	return new_node(std::move(n));
 }
 
-static node_idx_t new_node_atom(node_idx_t atom, int flags) {
+node_idx_t new_node_atom(node_idx_t atom, int flags) {
 	node_t n;
 	n.type = NODE_ATOM;
 	n.t_atom = atom;
@@ -1813,7 +1813,7 @@ static node_idx_t parse_next(env_ptr_t env, parse_state_t *state, int stop_on_se
 
 
 // eval a list of nodes
-static node_idx_t eval_list(env_ptr_t env, list_ptr_t list, int list_flags) {
+node_idx_t eval_list(env_ptr_t env, list_ptr_t list, int list_flags) {
 	debugf("eval_list: evaluating list: %s\n", get_node(new_node_list(list))->as_string().c_str()); // DEBUG
 	list_t::iterator it(list);
 	if(!it) {
@@ -2088,7 +2088,7 @@ static node_idx_t eval_list(env_ptr_t env, list_ptr_t list, int list_flags) {
 	return new_node_list(ret, NODE_FLAG_LITERAL);
 }
 
-static node_idx_t eval_node(env_ptr_t env, node_idx_t root) {
+node_idx_t eval_node(env_ptr_t env, node_idx_t root) {
 	node_t *node = get_node(root);
 	int flags = node->flags;
 	if(flags & NODE_FLAG_LITERAL) { return root; }
@@ -2152,7 +2152,7 @@ static node_idx_t eval_node(env_ptr_t env, node_idx_t root) {
 	return root;
 }
 
-static node_idx_t eval_node_list(env_ptr_t env, list_ptr_t list) {
+node_idx_t eval_node_list(env_ptr_t env, list_ptr_t list) {
 	node_idx_t res = NIL_NODE;
 	for(list_t::iterator it(list); it; it++) {
 		res = eval_node(env, *it);
@@ -2160,20 +2160,20 @@ static node_idx_t eval_node_list(env_ptr_t env, list_ptr_t list) {
 	return res;
 }
 
-static vector_ptr_t vector_va(node_idx_t a) {
+vector_ptr_t vector_va(node_idx_t a) {
 	vector_ptr_t vec = new_vector();
 	vec->push_back_inplace(a);
 	return vec;
 }
 
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b) {
+vector_ptr_t vector_va(node_idx_t a, node_idx_t b) {
 	vector_ptr_t vec = new_vector();
 	vec->push_back_inplace(a);
 	vec->push_back_inplace(b);
 	return vec;
 }
 
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c) {
+vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c) {
 	vector_ptr_t vec = new_vector();
 	vec->push_back_inplace(a);
 	vec->push_back_inplace(b);
@@ -2181,7 +2181,7 @@ static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c) {
 	return vec;
 }
 
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d) {
+vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d) {
 	vector_ptr_t vec = new_vector();
 	vec->push_back_inplace(a);
 	vec->push_back_inplace(b);
@@ -2190,7 +2190,7 @@ static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx
 	return vec;
 }
 
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d, node_idx_t e) {
+vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d, node_idx_t e) {
 	vector_ptr_t vec = new_vector();
 	vec->push_back_inplace(a);
 	vec->push_back_inplace(b);
@@ -2200,7 +2200,7 @@ static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx
 	return vec;
 }
 
-static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d, node_idx_t e, node_idx_t f) {
+vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx_t d, node_idx_t e, node_idx_t f) {
 	vector_ptr_t vec = new_vector();
 	vec->push_back_inplace(a);
 	vec->push_back_inplace(b);
@@ -2212,7 +2212,7 @@ static vector_ptr_t vector_va(node_idx_t a, node_idx_t b, node_idx_t c, node_idx
 }
 
 // Print the node heirarchy
-static void print_node(node_idx_t node, int depth, bool same_line) {
+void print_node(node_idx_t node, int depth, bool same_line) {
 	int type = get_node_type(node);
 	int flags = get_node_flags(node);
 	if(type == NODE_LIST) {
@@ -2287,7 +2287,7 @@ static void print_node(node_idx_t node, int depth, bool same_line) {
 	}
 }
 
-static void print_node_list(list_ptr_t nodes, int depth) {
+void print_node_list(list_ptr_t nodes, int depth) {
 	printf("(");
 	for(list_t::iterator i(nodes); i; i++) {
 		print_node(*i, depth);
@@ -2296,7 +2296,7 @@ static void print_node_list(list_ptr_t nodes, int depth) {
 	printf(")");
 }
 
-static void print_node_vector(vector_ptr_t nodes, int depth) {
+void print_node_vector(vector_ptr_t nodes, int depth) {
 	printf("[");
 	for(vector_t::iterator i = nodes->begin(); i; i++) {
 		print_node(*i, depth);
@@ -2305,7 +2305,7 @@ static void print_node_vector(vector_ptr_t nodes, int depth) {
 	printf("]");
 }
 
-static void print_node_type(node_idx_t i) {
+void print_node_type(node_idx_t i) {
 	printf("%s", get_node(i)->type_name());
 }
 
@@ -2611,7 +2611,7 @@ node_cmp(node_gt, >)
 node_cmp(node_lte, <=)
 node_cmp(node_gte, >=)
 
-static void node_let(env_ptr_t env, node_idx_t n1i, node_idx_t n2i) {
+void node_let(env_ptr_t env, node_idx_t n1i, node_idx_t n2i) {
 	node_t *n1 = get_node(n1i);
 	node_t *n2 = get_node(n2i);
 	if(n1->type == NODE_SYMBOL) {
@@ -2684,7 +2684,7 @@ inline size_t jo_hash_value(node_idx_t n) {
 }
 
 // add with destructuring
-static node_idx_t node_add(node_idx_t n1i, node_idx_t n2i) {
+node_idx_t node_add(node_idx_t n1i, node_idx_t n2i) {
 	if(n1i == INV_NODE || n2i == INV_NODE) {
 		return ZERO_NODE;
 	}
@@ -2741,7 +2741,7 @@ static node_idx_t node_add(node_idx_t n1i, node_idx_t n2i) {
 }
 
 // mul with destructuring
-static node_idx_t node_mul(node_idx_t n1i, node_idx_t n2i) {
+node_idx_t node_mul(node_idx_t n1i, node_idx_t n2i) {
 	if(n1i == INV_NODE || n2i == INV_NODE) {
 		return ZERO_NODE;
 	}
