@@ -192,6 +192,12 @@ struct jo_shared_ptr_t {
         static_assert(std::is_base_of<T, U>::value || std::is_base_of<U, T>::value, "type parameter of this class must derive from T or U");
         return (const jo_shared_ptr_t<U>&)(*this); 
     }
+    template<typename U> jo_shared_ptr_t<U> &cast_dynamic() { 
+        return dynamic_cast<jo_shared_ptr_t<U>&>(*this); 
+    }
+    template<typename U> const jo_shared_ptr_t<U> &cast_dynamic() { 
+        return dynamic_cast<const jo_shared_ptr_t<U>&>(*this); 
+    }
 };
 
 #ifdef USE_64BIT_NODES
