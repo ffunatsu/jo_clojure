@@ -1,6 +1,8 @@
 #pragma once
 
 #include "jo_stdcpp.h"
+#include "jo_clojure.h"
+#include "jo_clojure_array.h"
 
 static void base64_decode(const char *in, unsigned char *out, int len) {
 	static unsigned char decode_tbl[] = {
