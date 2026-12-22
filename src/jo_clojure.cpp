@@ -704,6 +704,11 @@ double node_t::as_float() const {
 }
 
 jo_string node_t::as_string(int pretty) const {
+	auto object_stringify = [&](const std::string& type_name) -> std::string {
+		uintptr_t number = (uintptr_t)(&t_object.ptr);
+		return std::string(type_name + " (" + std::to_string(number) + ")");
+	};
+
 	switch(type) {
 	case NODE_NIL:    return "nil";
 	case NODE_BOOL:   return t_bool ? "true" : "false";
@@ -864,13 +869,21 @@ jo_string node_t::as_string(int pretty) const {
 		uintptr_t number = (uintptr_t)t_pointer;
 		return std::string("pointer (" + std::to_string(number) + ")").c_str();
 	}
+	case NODE_GIF: {
+		return object_stringify("gif").c_str();
+	}
+	case NODE_CANVAS: {
+		return object_stringify("canvas").c_str();
+	}
+	case NODE_OBJECT: {
+		return object_stringify("object").c_str();
+	}
 #ifndef NO_DYLIB
-	// FIXME
 	case NODE_DYLIB: {
-		return "dylib";
+		return object_stringify("dylib").c_str();
 	}
 	case NODE_DYLIB_FUNC: {
-		return "dylib-funciton";
+		return object_stringify("dylib-function").c_str();
 	}
 #endif // NO_DYLIB
 	}
