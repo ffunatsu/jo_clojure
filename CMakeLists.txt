@@ -18,6 +18,10 @@ add_executable(jclj "src/jo_clojure.cpp")
 target_include_directories(jclj PRIVATE ext)
 target_include_directories(jclj PRIVATE include)
 
+set_target_properties(jclj PROPERTIES
+    ENABLE_EXPORTS ON
+)
+
 if(DEBUG)
     target_compile_definitions(jclj PRIVATE -DDEBUG)
 endif()
