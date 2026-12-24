@@ -941,7 +941,7 @@ void node_t::print() const {
 	printf("%s\n", as_string().c_str());
 }
 
-static inline void node_add_ref(node_idx_unsafe_t idx) { 
+void node_add_ref(node_idx_unsafe_t idx) { 
 	if(idx >= START_USER_NODES) {
 		node_t *n = &nodes[idx];
 		int flags = n->flags;
@@ -952,7 +952,7 @@ static inline void node_add_ref(node_idx_unsafe_t idx) {
 	}
 }
 
-static inline void node_release(node_idx_unsafe_t idx) { 
+void node_release(node_idx_unsafe_t idx) { 
 	if(idx >= START_USER_NODES) {
 		node_t *n = &nodes[idx];
 		int flags = n->flags;

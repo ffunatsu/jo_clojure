@@ -206,8 +206,8 @@ typedef long long node_idx_unsafe_t;
 typedef int node_idx_unsafe_t;
 #endif
 
-static inline void node_add_ref(node_idx_unsafe_t idx);
-static inline void node_release(node_idx_unsafe_t idx);
+void node_add_ref(node_idx_unsafe_t idx);
+void node_release(node_idx_unsafe_t idx);
 
 struct node_idx_t {
 	node_idx_unsafe_t idx;
@@ -337,13 +337,13 @@ struct atomic_node_idx_t {
 	}
 };
 
-static node_idx_t new_node_int(long long i, int flags = 0);
-static inline long long get_node_int(node_idx_t idx);
+node_idx_t new_node_int(long long i, int flags = 0);
+long long get_node_int(node_idx_t idx);
 
-static bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i);
-static bool node_eq(node_idx_t n1i, node_idx_t n2i);
-static bool node_lt(node_idx_t n1i, node_idx_t n2i);
-static bool node_lte(node_idx_t n1i, node_idx_t n2i);
+bool node_sym_eq(node_idx_unsafe_t n1i, node_idx_unsafe_t n2i);
+bool node_eq(node_idx_t n1i, node_idx_t n2i);
+bool node_lt(node_idx_t n1i, node_idx_t n2i);
+bool node_lte(node_idx_t n1i, node_idx_t n2i);
 
 size_t jo_hash_value(node_idx_t n);
 

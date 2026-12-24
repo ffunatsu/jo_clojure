@@ -31,6 +31,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdarg.h>
+#include <cassert>
 #include <stddef.h>
 #include <limits.h>
 #include <sys/types.h>

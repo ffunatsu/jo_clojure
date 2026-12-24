@@ -1,8 +1,7 @@
 #pragma once
 
-#include "jo_clojure_persistent.h"
 #include <functional>
-
+#include <atomic>
 #include <cstdio>
 
 #ifdef DEBUG
@@ -145,6 +144,8 @@ extern std::atomic<size_t> thread_uid;
 extern thread_local size_t thread_id;
 
 // End Variables ================
+
+#include "jo_clojure_persistent.h"
 
 struct node_t;
 struct lazy_list_iterator_t;
