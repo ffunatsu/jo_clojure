@@ -243,7 +243,7 @@ static node_idx_t new_node_dynamic(int8_t v){
     return new_node_int(v);
 }
 template<>
-static node_idx_t new_node_dynamic(byte v){
+static node_idx_t new_node_dynamic(uint8_t v){
     return new_node_int(v);
 }
 template<>
