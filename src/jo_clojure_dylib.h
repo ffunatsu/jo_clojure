@@ -7,6 +7,7 @@
 #include <string>
 #include <expected>
 #include <filesystem>
+#include <cstdint>
 
 #include "infix/infix.h"
 
@@ -211,6 +212,42 @@ template<typename T>
 static node_idx_t new_node_dynamic(T v);
 template<>
 static node_idx_t new_node_dynamic(int v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(unsigned int v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(size_t v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(long v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(long long v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(uint16_t v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(int16_t v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(int8_t v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(byte v){
+    return new_node_int(v);
+}
+template<>
+static node_idx_t new_node_dynamic(char v){
     return new_node_int(v);
 }
 template<>
