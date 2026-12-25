@@ -2523,7 +2523,7 @@ bool node_neq(node_idx_t n1i, node_idx_t n2i) {
 	return !node_eq(n1i, n2i);
 }
 
-#define node_cmp(fn, op) static bool fn(node_idx_t n1i, node_idx_t n2i) { \
+#define node_cmp(fn, op) bool fn(node_idx_t n1i, node_idx_t n2i) { \
 	if(n1i == INV_NODE || n2i == INV_NODE) return false; \
 	node_t *n1 = get_node(n1i); \
 	node_t *n2 = get_node(n2i); \
